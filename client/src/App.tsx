@@ -33,9 +33,13 @@ export default function App() {
       <ConfigProvider
         theme={{
           token: {
-            colorPrimary: '#0f766e',
-            borderRadius: 10,
-            fontFamily: '"Segoe UI", "Helvetica Neue", Arial, sans-serif',
+            colorPrimary: '#b22213',
+            colorLink: '#b22213',
+            colorText: '#1b1c18',
+            colorBgLayout: '#fbf9f2',
+            colorBorder: '#b8b6af',
+            borderRadius: 0,
+            fontFamily: 'Geist, "Segoe UI", Arial, sans-serif',
           },
         }}
       >

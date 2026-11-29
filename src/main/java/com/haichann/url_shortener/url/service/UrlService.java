@@ -13,7 +13,9 @@ public interface UrlService {
 
     UrlResponse getById(String email, Long id);
 
-    void deactivate(String email, Long id);
+    void delete(String email, Long id);
+
+    void updateStatus(String email, Long id, boolean active);
 
     String resolveRedirect(String shortCode);
 }

@@ -1,6 +1,6 @@
-# React + TypeScript + Vite
+# Doodle QR frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Run `npm run dev` to open the React app. Sign in, register, or open Links Management to create short links and preview QR codes. The Doodle QR Studio drawing tools are not part of these screens.
 
 Currently, two official plugins are available:
 

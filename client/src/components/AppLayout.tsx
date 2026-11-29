@@ -1,16 +1,15 @@
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Layout, Menu, Button, Space, Typography, theme } from 'antd'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Button } from 'antd'
 import { LinkOutlined, LogoutOutlined, UserOutlined } from '@ant-design/icons'
 import { useMutation } from '@tanstack/react-query'
 import { logout } from '../api/authApi'
 import { clearTokens, getRefreshToken } from '../lib/authStorage'
 
-const { Header, Content } = Layout
+import { Brand } from './Brand'
 
 export function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { token } = theme.useToken()
 
   const logoutMutation = useMutation({
     mutationFn: async () => {
@@ -27,55 +26,29 @@ export function AppLayout() {
     onSettled: () => navigate('/login', { replace: true }),
   })
 
-  const selectedKey = location.pathname.startsWith('/profile') ? 'profile' : 'urls'
+  const section = location.pathname.startsWith('/profile') ? 'Profile' : 'Links Management'
 
   return (
-    <Layout style={{ minHeight: '100vh', background: token.colorBgLayout }}>
-      <Header
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingInline: 24,
-          background: '#0f172a',
-        }}
-      >
-        <Space size="large">
-          <Typography.Title level={4} style={{ color: '#fff', margin: 0 }}>
-            Shortly
-          </Typography.Title>
-          <Menu
-            theme="dark"
-            mode="horizontal"
-            selectedKeys={[selectedKey]}
-            style={{ background: 'transparent', minWidth: 280, borderBottom: 'none' }}
-            items={[
-              {
-                key: 'urls',
-                icon: <LinkOutlined />,
-                label: <Link to="/urls">My URLs</Link>,
-              },
-              {
-                key: 'profile',
-                icon: <UserOutlined />,
-                label: <Link to="/profile">Profile</Link>,
-              },
-            ]}
-          />
-        </Space>
-        <Button
-          type="text"
-          icon={<LogoutOutlined />}
-          loading={logoutMutation.isPending}
-          onClick={() => logoutMutation.mutate()}
-          style={{ color: '#e2e8f0' }}
-        >
-          Logout
-        </Button>
-      </Header>
-      <Content style={{ padding: '24px 16px', maxWidth: 1100, width: '100%', margin: '0 auto' }}>
-        <Outlet />
-      </Content>
-    </Layout>
+    <div className="workspace">
+      <aside className="workspace-sidebar">
+        <Link to="/urls" className="workspace-brand brand-link"><Brand /></Link>
+        <p className="workspace-sidebar-label editorial-label">Workspace</p>
+        <nav className="workspace-nav" aria-label="Workspace">
+          <NavLink to="/urls"><LinkOutlined /> Links Management</NavLink>
+          <NavLink to="/profile"><UserOutlined /> Profile</NavLink>
+        </nav>
+      </aside>
+      <div className="workspace-main">
+        <header className="workspace-header">
+          <p className="workspace-breadcrumb editorial-label"><span>Workspace</span> / <strong>{section}</strong></p>
+          <Button icon={<LogoutOutlined />} loading={logoutMutation.isPending} onClick={() => logoutMutation.mutate()}>
+            Sign out
+          </Button>
+        </header>
+        <main className="workspace-content">
+          <Outlet />
+        </main>
+      </div>
+    </div>
   )
 }

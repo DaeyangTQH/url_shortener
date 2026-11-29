@@ -1,9 +1,11 @@
-import { Link, useNavigate } from 'react-router-dom'
-import { Alert, Button, Card, Form, Input, Space, Typography } from 'antd'
+import { useNavigate } from 'react-router-dom'
+import { Alert, Button, Form, Input } from 'antd'
+import { ArrowRightOutlined } from '@ant-design/icons'
 import { useMutation } from '@tanstack/react-query'
 import { register } from '../api/authApi'
 import { getErrorMessage } from '../api/http'
 import { setTokens } from '../lib/authStorage'
+import { AuthLayout } from '../components/AuthLayout'
 
 export function RegisterPage() {
   const navigate = useNavigate()
@@ -19,17 +21,13 @@ export function RegisterPage() {
   })
 
   return (
-    <div className="auth-shell">
-      <Card className="auth-card" title="Create account">
-        <Typography.Paragraph type="secondary">
-          Register a local account to create and manage short URLs.
-        </Typography.Paragraph>
+    <AuthLayout mode="register">
 
         {mutation.isError && (
           <Alert
             type="error"
             showIcon
-            style={{ marginBottom: 16 }}
+            className="form-feedback"
             message={getErrorMessage(mutation.error, 'Registration failed')}
           />
         )}
@@ -41,7 +39,7 @@ export function RegisterPage() {
           requiredMark={false}
         >
           <Form.Item
-            label="Username"
+            label="01 / Username"
             name="username"
             rules={[
               { required: true, message: 'Username is required' },
@@ -51,7 +49,7 @@ export function RegisterPage() {
             <Input placeholder="haichan" autoComplete="username" />
           </Form.Item>
           <Form.Item
-            label="Email"
+            label="02 / Email"
             name="email"
             rules={[
               { required: true, message: 'Email is required' },
@@ -61,7 +59,7 @@ export function RegisterPage() {
             <Input placeholder="you@example.com" autoComplete="email" />
           </Form.Item>
           <Form.Item
-            label="Password"
+            label="03 / Password"
             name="password"
             rules={[
               { required: true, message: 'Password is required' },
@@ -71,18 +69,13 @@ export function RegisterPage() {
               },
             ]}
           >
-            <Input.Password placeholder="Password@123" autoComplete="new-password" />
+            <Input.Password placeholder="Create a password" autoComplete="new-password" />
           </Form.Item>
-          <Button type="primary" htmlType="submit" block loading={mutation.isPending}>
-            Create account
+          <Button type="primary" htmlType="submit" className="auth-submit" block loading={mutation.isPending}>
+            Create account <ArrowRightOutlined />
           </Button>
         </Form>
 
-        <Space style={{ marginTop: 16 }}>
-          <Typography.Text type="secondary">Already have an account?</Typography.Text>
-          <Link to="/login">Sign in</Link>
-        </Space>
-      </Card>
-    </div>
+    </AuthLayout>
   )
 }
