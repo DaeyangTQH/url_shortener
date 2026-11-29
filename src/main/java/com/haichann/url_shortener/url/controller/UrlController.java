@@ -1,5 +1,6 @@
 package com.haichann.url_shortener.url.controller;
 
+import com.haichann.url_shortener.url.dto.UpdateUrlStatusRequest;
 import com.haichann.url_shortener.common.base.ApiResponse;
 import com.haichann.url_shortener.common.base.PageResponse;
 import com.haichann.url_shortener.config.OpenApiConfig;
@@ -20,6 +21,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -85,17 +87,29 @@ public class UrlController {
 
     @DeleteMapping("/{id}")
     @Operation(
-            summary = "Deactivate a shortened URL",
-            description = "Soft-deletes and deactivates a short link owned by the authenticated user."
+            summary = "Delete a shortened URL",
+            description = "Soft-deletes a short link owned by the authenticated user."
                     + " Returns 404 if the link does not exist, was deleted, or is not owned by the user."
     )
-    public ApiResponse<Void> deactivate(
+    public ApiResponse<Void> delete(
             @Parameter(hidden = true) Authentication authentication,
             @PathVariable Long id
     ) {
-        urlService.deactivate(authentication.getName(), id);
+        urlService.delete(authentication.getName(), id);
         return ApiResponse.<Void>builder()
-                .message("Short URL deactivated successfully")
+                .message("Short URL deleted successfully")
                 .build();
+    }
+
+    @PatchMapping("/{id}/status")
+    @Operation(summary = "Deactivate or reactivate an owned short link",
+            description = "Does not delete the link or change its expiration. Returns 404 for inaccessible links and 409 when reactivating an expired link.")
+    public ApiResponse<Void> updateStatus(
+            @Parameter(hidden = true) Authentication authentication,
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateUrlStatusRequest request
+    ) {
+        urlService.updateStatus(authentication.getName(), id, request.active());
+        return ApiResponse.<Void>builder().build();
     }
 }

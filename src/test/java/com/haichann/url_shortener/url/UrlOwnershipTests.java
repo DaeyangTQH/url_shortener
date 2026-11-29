@@ -32,6 +32,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -83,16 +84,41 @@ class UrlOwnershipTests {
         for (long id : new long[]{OWNED_LINK_ID, MISSING_LINK_ID}) {
             assertNotFound(get(LINK_PATH, id));
             assertNotFound(delete(LINK_PATH, id));
+            assertNotFound(changeStatus(id, false));
         }
     }
 
     @Test
-    void ownerCanStillViewAndDeactivateLink() throws Exception {
+    void ownerCanStillViewAndDeleteLink() throws Exception {
         mvc.perform(get(LINK_PATH, OWNED_LINK_ID).principal(OWNER))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.responseData.id").value(OWNED_LINK_ID));
         mvc.perform(delete(LINK_PATH, OWNED_LINK_ID).principal(OWNER))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void ownerCanPauseAndResumeWithoutDeletingTheLink() throws Exception {
+        when(urls.incrementClicksIfActive(eq(OWNED_LINK_ID), any(LocalDateTime.class))).thenReturn(1);
+        mvc.perform(changeStatus(OWNED_LINK_ID, false).principal(OWNER)).andExpect(status().isOk());
+        mvc.perform(get(LINK_PATH, OWNED_LINK_ID).principal(OWNER))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.responseData.isActive").value(false));
+        mvc.perform(get("/r/aB3xY9k")).andExpect(status().isNotFound());
+        mvc.perform(changeStatus(OWNED_LINK_ID, true).principal(OWNER)).andExpect(status().isOk());
+        mvc.perform(get("/r/aB3xY9k")).andExpect(status().isFound());
+    }
+
+    @Test
+    void expiredLinkCannotBeReactivated() throws Exception {
+        urls.findByShortCodeAndIsDeletedFalse("aB3xY9k").orElseThrow()
+                .setExpirationDate(LocalDateTime.of(2000, 1, 1, 0, 0));
+        mvc.perform(changeStatus(OWNED_LINK_ID, true).principal(OWNER)).andExpect(status().isConflict());
+    }
+
+    private static MockHttpServletRequestBuilder changeStatus(long id, boolean active) {
+        return patch(LINK_PATH + "/status", id)
+                .contentType("application/json")
+                .content("{\"active\":" + active + "}");
     }
 
     @Test

@@ -2,33 +2,49 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Alert,
+  App,
   Button,
-  Card,
+  DatePicker,
   Form,
+  Grid,
   Input,
   Modal,
   Space,
   Table,
-  Tag,
   Typography,
-  message,
-  DatePicker,
 } from 'antd'
-import type { TablePaginationConfig } from 'antd'
-import { PlusOutlined, DeleteOutlined, QrcodeOutlined } from '@ant-design/icons'
+import type { TableColumnsType, TablePaginationConfig } from 'antd'
+import { DeleteOutlined, PlusOutlined, QrcodeOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs, { type Dayjs } from 'dayjs'
 import { QRCodeSVG } from 'qrcode.react'
-import { createUrl, deleteUrl, listUrls } from '../api/urlApi'
+import { createUrl, deleteUrl, listUrls, updateUrlStatus } from '../api/urlApi'
 import { getErrorMessage } from '../api/http'
 import type { UrlItem } from '../types/api'
 
+function linkStatus(link: UrlItem) {
+  if (link.expirationDate && dayjs(link.expirationDate).isBefore(dayjs())) return 'Expired'
+  return link.isActive ? 'Enabled' : 'Inactive'
+}
+
+function LinkStatus({ link }: { link: UrlItem }) {
+  const status = linkStatus(link)
+  return (
+    <span className={`link-status editorial-label${status === 'Enabled' ? ' link-status-active' : ''}`}>
+      {status}
+    </span>
+  )
+}
+
 export function UrlsPage() {
   const queryClient = useQueryClient()
+  const { message, modal } = App.useApp()
+  const compact = !Grid.useBreakpoint().md
   const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useState(10)
   const [createOpen, setCreateOpen] = useState(false)
   const [qrUrl, setQrUrl] = useState<UrlItem | null>(null)
+  const [newLinkId, setNewLinkId] = useState<number>()
   const [form] = Form.useForm<{ originalUrl: string; expirationDate?: Dayjs }>()
 
   const query = useQuery({
@@ -38,7 +54,9 @@ export function UrlsPage() {
 
   const createMutation = useMutation({
     mutationFn: createUrl,
-    onSuccess: async () => {
+    onSuccess: async (link) => {
+      setNewLinkId(link.id)
+      setPage(0)
       message.success('Short URL created')
       setCreateOpen(false)
       form.resetFields()
@@ -52,92 +70,117 @@ export function UrlsPage() {
       message.success('Short URL deleted')
       await queryClient.invalidateQueries({ queryKey: ['urls'] })
     },
+    onError: (error) => { message.error(getErrorMessage(error, 'Failed to delete short link')) },
   })
 
-  const columns = useMemo(
+  const statusMutation = useMutation({
+    mutationFn: ({ id, active }: { id: number; active: boolean }) => updateUrlStatus(id, active),
+    onSuccess: async (_, { id, active }) => {
+      message.success(active ? 'Short link reactivated' : 'Short link deactivated')
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['urls'] }),
+        queryClient.invalidateQueries({ queryKey: ['url', id] }),
+      ])
+    },
+    onError: (error) => { message.error(getErrorMessage(error, 'Failed to update link status')) },
+  })
+
+  const columns = useMemo<TableColumnsType<UrlItem>>(
     () => [
       {
-        title: 'Short URL',
-        dataIndex: 'shortUrl',
-        key: 'shortUrl',
-        render: (value: string, record: UrlItem) => (
-          <Space direction="vertical" size={0}>
-            <Typography.Link href={value} target="_blank" rel="noreferrer">
-              {value}
-            </Typography.Link>
-            <Typography.Text type="secondary" copyable={{ text: record.shortCode }}>
-              {record.shortCode}
+        title: 'Short link / Destination',
+        key: 'link',
+        render: (_, record) => (
+          <div className="link-route">
+            <Typography.Text
+              className="link-route-short"
+              copyable={{ text: record.shortUrl, tooltips: ['Copy short link', 'Copied'] }}
+            >
+              <a href={record.shortUrl} target="_blank" rel="noreferrer">{record.shortUrl}</a>
             </Typography.Text>
-          </Space>
-        ),
-      },
-      {
-        title: 'Original',
-        dataIndex: 'originalUrl',
-        key: 'originalUrl',
-        ellipsis: true,
-        render: (value: string) => (
-          <Typography.Text ellipsis={{ tooltip: value }} style={{ maxWidth: 280 }}>
-            {value}
-          </Typography.Text>
-        ),
-      },
-      {
-        title: 'Clicks',
-        dataIndex: 'clickCount',
-        key: 'clickCount',
-        width: 90,
-      },
-      {
-        title: 'Status',
-        dataIndex: 'isActive',
-        key: 'isActive',
-        width: 110,
-        render: (active: boolean) => (
-          <Tag color={active ? 'green' : 'default'}>{active ? 'ACTIVE' : 'INACTIVE'}</Tag>
+            <Typography.Text className="link-route-target" ellipsis={{ tooltip: record.originalUrl }}>
+              {record.originalUrl}
+            </Typography.Text>
+            {compact && (
+              <div className="link-route-meta">
+                <LinkStatus link={record} />
+                <span>{(record.clickCount ?? 0).toLocaleString()} clicks</span>
+                <time dateTime={record.createdAt}>{dayjs(record.createdAt).format('YYYY-MM-DD HH:mm')}</time>
+              </div>
+            )}
+          </div>
         ),
       },
       {
         title: 'Created',
         dataIndex: 'createdAt',
         key: 'createdAt',
-        width: 180,
-        render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
+        responsive: ['md'],
+        width: 144,
+        render: (value: string) => <time dateTime={value}>{dayjs(value).format('YYYY-MM-DD HH:mm')}</time>,
+      },
+      {
+        title: 'Clicks',
+        dataIndex: 'clickCount',
+        key: 'clickCount',
+        responsive: ['md'],
+        align: 'right',
+        width: 80,
+        render: (clicks: number | null) => <strong className="link-click-count">{(clicks ?? 0).toLocaleString()}</strong>,
+      },
+      {
+        title: 'Status',
+        dataIndex: 'isActive',
+        key: 'isActive',
+        responsive: ['md'],
+        width: 116,
+        render: (_, record) => <LinkStatus link={record} />,
       },
       {
         title: 'Actions',
         key: 'actions',
-        width: 220,
-        render: (_: unknown, record: UrlItem) => (
-          <Space>
-            <Link to={`/urls/${record.id}`}>
-              <Button size="small">Detail</Button>
-            </Link>
+        width: compact ? 116 : 252,
+        render: (_, record) => (
+          <Space size={4} className="link-actions">
+            <Link className="link-detail" to={`/urls/${record.id}`}>Details</Link>
             <Button
               size="small"
               icon={<QrcodeOutlined />}
+              aria-label={`Preview QR for ${record.shortCode}`}
+              title="Preview QR"
               onClick={() => setQrUrl(record)}
             />
             <Button
               size="small"
               danger
               icon={<DeleteOutlined />}
-              loading={deleteMutation.isPending}
+              aria-label={`Delete ${record.shortCode}`}
+              title="Delete short link"
+              loading={deleteMutation.isPending && deleteMutation.variables === record.id}
               onClick={() => {
-                Modal.confirm({
-                  title: 'Delete this short URL?',
-                  content: 'This performs a soft delete. The redirect will stop working.',
+                modal.confirm({
+                  title: 'Delete this short link?',
+                  content: 'The short link will stop redirecting.',
                   okText: 'Delete',
                   okButtonProps: { danger: true },
                   onOk: () => deleteMutation.mutateAsync(record.id),
                 })
               }}
             />
+            {linkStatus(record) !== 'Expired' && (
+              <Button
+                size="small"
+                loading={statusMutation.isPending && statusMutation.variables?.id === record.id}
+                onClick={() => statusMutation.mutate({ id: record.id, active: !record.isActive })}
+              >
+                {record.isActive ? 'Deactivate' : 'Reactivate'}
+              </Button>
+            )}
           </Space>
         ),
       },
     ],
-    [deleteMutation],
+    [compact, deleteMutation, modal, statusMutation],
   )
 
   const pagination: TablePaginationConfig = {
@@ -145,6 +188,7 @@ export function UrlsPage() {
     pageSize,
     total: query.data?.totalElements ?? 0,
     showSizeChanger: true,
+    showTotal: (total, [first, last]) => total === 0 ? '0 links' : `${first}–${last} of ${total} links`,
     onChange: (nextPage, nextSize) => {
       setPage(nextPage - 1)
       setPageSize(nextSize)
@@ -152,37 +196,48 @@ export function UrlsPage() {
   }
 
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+    <section className="links-page" aria-labelledby="links-title">
+      <header className="links-heading">
         <div>
-          <Typography.Title level={3} style={{ marginBottom: 4 }}>
-            My URLs
-          </Typography.Title>
-          <Typography.Text type="secondary">
-            Create short links, copy them, and generate QR codes.
-          </Typography.Text>
+          <p className="editorial-label links-kicker">01 / Short links</p>
+          <h1 id="links-title">Links Management</h1>
+          <p className="links-intro">Create, share, and track the short links in your workspace.</p>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-          Create URL
-        </Button>
-      </Space>
+        {query.data && (
+          <div className="links-metric">
+            <span className="editorial-label">Links in workspace</span>
+            <strong>{query.data.totalElements.toLocaleString()}</strong>
+          </div>
+        )}
+      </header>
 
       {query.isError && (
         <Alert type="error" showIcon message={getErrorMessage(query.error, 'Failed to load URLs')} />
       )}
 
-      <Card>
-        <Table
+      <div className="links-panel">
+        <div className="links-toolbar">
+          <h2 className="editorial-label">Link directory</h2>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+            Create short link
+          </Button>
+        </div>
+        <Table<UrlItem>
           rowKey="id"
+          rowClassName={(link) => link.id === newLinkId ? 'link-row-created' : ''}
+          className="links-table"
+          tableLayout="fixed"
+          scroll={compact ? undefined : { x: 820 }}
           loading={query.isLoading}
           columns={columns}
           dataSource={query.data?.content ?? []}
           pagination={pagination}
+          locale={{ emptyText: query.isLoading || query.isError ? null : 'No short links yet. Create one to get started.' }}
         />
-      </Card>
+      </div>
 
       <Modal
-        title="Create short URL"
+        title="Create short link"
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
         footer={null}
@@ -192,7 +247,7 @@ export function UrlsPage() {
           <Alert
             type="error"
             showIcon
-            style={{ marginBottom: 16 }}
+            className="form-feedback"
             message={getErrorMessage(createMutation.error)}
           />
         )}
@@ -235,18 +290,20 @@ export function UrlsPage() {
       </Modal>
 
       <Modal
-        title="QR code"
+        title="QR preview"
         open={Boolean(qrUrl)}
         onCancel={() => setQrUrl(null)}
         footer={null}
       >
         {qrUrl && (
-          <Space direction="vertical" align="center" style={{ width: '100%' }}>
-            <QRCodeSVG value={qrUrl.shortUrl} size={200} />
-            <Typography.Paragraph copyable>{qrUrl.shortUrl}</Typography.Paragraph>
-          </Space>
+          <div className="links-qr-preview">
+            <div className="qr-specimen-frame">
+              <QRCodeSVG value={qrUrl.shortUrl} size={200} marginSize={4} title={`QR for ${qrUrl.shortCode}`} />
+            </div>
+            <Typography.Paragraph copyable className="links-qr-url">{qrUrl.shortUrl}</Typography.Paragraph>
+          </div>
         )}
       </Modal>
-    </Space>
+    </section>
   )
 }

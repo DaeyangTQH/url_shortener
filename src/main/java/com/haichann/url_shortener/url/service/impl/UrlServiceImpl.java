@@ -76,7 +76,7 @@ public class UrlServiceImpl implements UrlService {
 
     @Transactional
     @Override
-    public void deactivate(String email, Long id) {
+    public void delete(String email, Long id) {
         User user = getUserByEmailOrThrow(email);
         UrlShorten urlShorten = getOwnedUrlOrThrow(id, user);
 
@@ -85,6 +85,20 @@ public class UrlServiceImpl implements UrlService {
         urlShorten.setDeletedAt(LocalDateTime.now());
         urlShorten.setUpdatedAt(LocalDateTime.now());
         urlShortenRepo.save(urlShorten);
+    }
+
+    @Transactional
+    @Override
+    public void updateStatus(String email, Long id, boolean active) {
+        UrlShorten url = getOwnedUrlOrThrow(id, getUserByEmailOrThrow(email));
+        LocalDateTime now = LocalDateTime.now();
+        if (active && url.getExpirationDate() != null && url.getExpirationDate().isBefore(now)) {
+            throw new AppException(ErrorCode.CONFLICT, "error.url_expired");
+        }
+        if (!Boolean.valueOf(active).equals(url.getIsActive())) {
+            url.setIsActive(active);
+            url.setUpdatedAt(now);
+        }
     }
 
     @Transactional

@@ -30,3 +30,7 @@ export async function createUrl(payload: CreateUrlPayload): Promise<UrlItem> {
 export async function deleteUrl(id: number): Promise<void> {
   await http.delete(`/api/v1/urls/${id}`)
 }
+
+export async function updateUrlStatus(id: number, active: boolean): Promise<void> {
+  await http.patch(`/api/v1/urls/${id}/status`, { active })
+}
