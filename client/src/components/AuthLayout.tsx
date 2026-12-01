@@ -4,16 +4,24 @@ import { ArrowRightOutlined, GoogleOutlined } from '@ant-design/icons'
 import { Button, Divider } from 'antd'
 import { QRCodeSVG } from 'qrcode.react'
 import { Brand } from './Brand'
+import { GOOGLE_AUTHORIZATION_URL } from '../api/authApi'
 
-const GOOGLE_URL = import.meta.env.VITE_OAUTH_GOOGLE_URL ?? 'http://localhost:8080/oauth2/authorization/google'
+const headings = {
+  login: ['01 / Sign in', 'Sign in to Doodle QR', 'Sign in to manage your links and QR codes.'],
+  register: ['02 / Register', 'Create your account', 'Set up your Doodle QR workspace.'],
+  verify: ['02 / Register', 'Verify your email', 'Enter the six-digit code sent to your email to activate your account.'],
+  reset: ['01 / Account recovery', 'Reset your password', 'Use an email verification code to choose a new password.'],
+}
 
-export function AuthLayout({ mode, children }: { mode: 'login' | 'register'; children: ReactNode }) {
+export function AuthLayout({ mode, children }: { mode: keyof typeof headings; children: ReactNode }) {
   const isLogin = mode === 'login'
+  const isSignIn = isLogin || mode === 'reset'
+  const [kicker, title, description] = headings[mode]
 
   return (
     <div className="auth-page">
       <header className="auth-header">
-        <div className="auth-strip editorial-label">Link workspace <span>Account access / {isLogin ? '01' : '02'}</span></div>
+        <div className="auth-strip editorial-label">Link workspace <span>Account access / {isSignIn ? '01' : '02'}</span></div>
         <div className="auth-nav-bar">
           <Link to="/" className="brand-link"><Brand /></Link>
           <nav className="auth-nav" aria-label="Account access">
@@ -26,14 +34,14 @@ export function AuthLayout({ mode, children }: { mode: 'login' | 'register'; chi
       <main className="auth-grid">
         <section className="auth-editorial" aria-label="About Doodle QR">
           <div className="auth-section-bar editorial-label"><span>01 / Link workspace</span><span>Doodle QR</span></div>
-          <p className="editorial-label auth-kicker">{isLogin ? 'Welcome back' : 'Start here'}</p>
+          <p className="editorial-label auth-kicker">{isSignIn ? 'Welcome back' : 'Start here'}</p>
           <p className="auth-hero-title">
-            {isLogin ? 'Short links.' : 'Make every'}<br />
-            <span className={isLogin ? 'hero-underlined' : 'hero-inverted'}>
-              {isLogin ? 'Easy sharing.' : 'link count.'}
+            {isSignIn ? 'Short links.' : 'Make every'}<br />
+            <span className={isSignIn ? 'hero-underlined' : 'hero-inverted'}>
+              {isSignIn ? 'Easy sharing.' : 'link count.'}
             </span>
           </p>
-          <p className="auth-intro">{isLogin
+          <p className="auth-intro">{isSignIn
             ? 'Create short links, see how often they’re opened, and share them as QR codes.'
             : 'Create an account to manage your short links and share them with scannable QR codes.'}</p>
 
@@ -54,14 +62,18 @@ export function AuthLayout({ mode, children }: { mode: 'login' | 'register'; chi
 
         <section className="auth-panel" aria-labelledby="auth-title">
           <div className="auth-panel-heading">
-            <p className="editorial-label auth-kicker">{isLogin ? '01 / Sign in' : '02 / Register'}</p>
-            <h1 id="auth-title">{isLogin ? 'Sign in to Doodle QR' : 'Create your account'}</h1>
-            <p>{isLogin ? 'Sign in to manage your links and QR codes.' : 'Set up your Doodle QR workspace.'}</p>
+            <p className="editorial-label auth-kicker">{kicker}</p>
+            <h1 id="auth-title">{title}</h1>
+            <p>{description}</p>
           </div>
-          <Button block className="auth-google" icon={<GoogleOutlined />} href={GOOGLE_URL}>
-            Continue with Google
-          </Button>
-          <Divider plain className="editorial-label auth-divider">Or use email</Divider>
+          {(isLogin || mode === 'register') && (
+            <>
+              <Button block className="auth-google" icon={<GoogleOutlined />} href={GOOGLE_AUTHORIZATION_URL}>
+                Continue with Google
+              </Button>
+              <Divider plain className="editorial-label auth-divider">Or use email</Divider>
+            </>
+          )}
           {children}
           <div className="auth-switch">
             <span>{isLogin ? 'New to Doodle QR?' : 'Already have an account?'}</span>

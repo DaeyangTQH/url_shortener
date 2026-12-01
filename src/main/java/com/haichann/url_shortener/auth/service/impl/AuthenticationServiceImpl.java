@@ -18,6 +18,8 @@ import com.haichann.url_shortener.user.repository.RoleRepo;
 import com.haichann.url_shortener.user.repository.UserRepo;
 import com.haichann.url_shortener.auth.service.AccessTokenBlacklistService;
 import com.haichann.url_shortener.auth.service.AuthenticationService;
+import com.haichann.url_shortener.auth.verification.VerificationCodes;
+import com.haichann.url_shortener.auth.verification.VerificationPurpose;
 import com.nimbusds.jwt.JWTClaimsSet;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -49,11 +51,12 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     AuthMapper authMapper;
 
     JwtProperties jwtProperties;
+    VerificationCodes verificationCodes;
 
     @Transactional
     @Override
     public AuthenticationResponse login(LocalLoginRequest request) {
-        User user = userRepo.getUserByEmail(request.getEmail())
+        User user = userRepo.lockByEmail(request.getEmail())
                 .orElseThrow(() -> new AppException(ErrorCode.INVALID_CREDENTIALS));
 
         if (user.getPasswordHash() == null) {
@@ -63,7 +66,10 @@ public class AuthenticationServiceImpl implements AuthenticationService {
             throw new AppException(ErrorCode.INVALID_CREDENTIALS);
         }
 
-        if (UserStatus.BANNED.equals(user.getStatus())) {
+        if (UserStatus.PENDING_VERIFICATION.equals(user.getStatus())) {
+            throw new AppException(ErrorCode.PERMISSION_DENIED, "error.registration_verification_required");
+        }
+        if (!UserStatus.ACTIVE.equals(user.getStatus())) {
             throw new AppException(ErrorCode.PERMISSION_DENIED);
         }
 
@@ -79,8 +85,8 @@ public class AuthenticationServiceImpl implements AuthenticationService {
 
     @Transactional
     @Override
-    public AuthenticationResponse register(LocalRegisterRequest request) {
-        if (userRepo.existsByEmail(request.getEmail())) {
+    public String register(LocalRegisterRequest request) {
+        if (userRepo.existsByEmailIgnoreCase(request.getEmail())) {
             throw new AppException(ErrorCode.CONFLICT, "error.email_exists");
         }
 
@@ -93,13 +99,31 @@ public class AuthenticationServiceImpl implements AuthenticationService {
 
         User user = authMapper.toLocalUser(request, userRole, passwordEncoder.encode(request.getPassword()));
 
-        User savedUser = userRepo.save(user);
-        String accessToken = jwtHelper.generateToken(savedUser);
-        String refreshToken = jwtHelper.generateRefreshToken();
+        user.setStatus(UserStatus.PENDING_VERIFICATION);
+        return userRepo.save(user).getEmail();
+    }
 
-        setRefreshToken(refreshToken, savedUser);
+    @Override
+    public void resendRegistrationCode(String email) {
+        User user = userRepo.getUserByEmail(email)
+                .filter(account -> account.getStatus() == UserStatus.PENDING_VERIFICATION)
+                .orElseThrow(() -> new AppException(ErrorCode.INVALID_REQUEST, "error.verification_code_invalid"));
+        verificationCodes.send(user, VerificationPurpose.VERIFY_REGISTRATION_EMAIL);
+    }
 
-        return authMapper.toAuthenticationResponse(accessToken, refreshToken);
+    @Transactional
+    @Override
+    public void verifyRegistration(String email, String code, String password) {
+        User user = userRepo.lockByEmail(email)
+                .filter(account -> account.getStatus() == UserStatus.PENDING_VERIFICATION)
+                .orElseThrow(() -> new AppException(ErrorCode.INVALID_REQUEST, "error.verification_code_invalid"));
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72
+                || !passwordEncoder.matches(password, user.getPasswordHash())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "error.verification_code_invalid");
+        }
+        verificationCodes.verify(user, VerificationPurpose.VERIFY_REGISTRATION_EMAIL, code);
+        user.setEmailVerified(true);
+        user.setStatus(UserStatus.ACTIVE);
     }
 
     @Transactional
@@ -107,6 +131,11 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     public AuthenticationResponse refreshToken(RefreshTokenRequest request) {
         String oldRefreshToken = request.getRefreshToken();
         String oldRefreshTokenHash = hashToken(oldRefreshToken);
+
+        Long userId = refreshTokenRepo.findUserIdByTokenHash(oldRefreshTokenHash)
+                .orElseThrow(() -> new AppException(ErrorCode.INVALID_REFRESH_TOKEN));
+        User user = userRepo.lockByUserId(userId)
+                .orElseThrow(() -> new AppException(ErrorCode.INVALID_REFRESH_TOKEN));
 
         RefreshToken oldRefreshTokenEntity = refreshTokenRepo.findByTokenHash(oldRefreshTokenHash)
                 .orElseThrow(() -> new AppException(ErrorCode.INVALID_REFRESH_TOKEN));
@@ -119,7 +148,6 @@ public class AuthenticationServiceImpl implements AuthenticationService {
             throw new AppException(ErrorCode.REFRESH_TOKEN_EXPIRED);
         }
 
-        User user = oldRefreshTokenEntity.getUser();
 
         if (!UserStatus.ACTIVE.equals(user.getStatus())) {
             throw new AppException(ErrorCode.PERMISSION_DENIED);

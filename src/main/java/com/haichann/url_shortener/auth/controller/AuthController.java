@@ -2,6 +2,8 @@ package com.haichann.url_shortener.auth.controller;
 
 import com.haichann.url_shortener.common.base.ApiResponse;
 import com.haichann.url_shortener.auth.dto.LocalRegisterRequest;
+import com.haichann.url_shortener.auth.dto.RegistrationEmailRequest;
+import com.haichann.url_shortener.auth.dto.RegistrationVerificationRequest;
 import com.haichann.url_shortener.auth.dto.LogoutRequest;
 import com.haichann.url_shortener.auth.dto.RefreshTokenRequest;
 import com.haichann.url_shortener.auth.dto.AuthenticationResponse;
@@ -9,6 +11,7 @@ import com.haichann.url_shortener.auth.service.AuthenticationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import com.haichann.url_shortener.auth.dto.LocalLoginRequest;
@@ -40,15 +43,23 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    @Operation(
-            summary = "Register a local account",
-            description = "Creates a new user account with the default USER role and returns a JWT access token."
-    )
-    public ApiResponse<AuthenticationResponse> register(@Valid @RequestBody LocalRegisterRequest registerRequest) {
-        var result = authenticationService.register(registerRequest);
-        return ApiResponse.<AuthenticationResponse>builder()
-                .responseData(result)
-                .build();
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @Operation(summary = "Register a local account pending email verification")
+    public void register(@Valid @RequestBody LocalRegisterRequest request) {
+        String email = authenticationService.register(request);
+        authenticationService.resendRegistrationCode(email);
+    }
+
+    @PostMapping("/register/code")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resendRegistrationCode(@Valid @RequestBody RegistrationEmailRequest request) {
+        authenticationService.resendRegistrationCode(request.email());
+    }
+
+    @PostMapping("/register/verify")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void verifyRegistration(@Valid @RequestBody RegistrationVerificationRequest request) {
+        authenticationService.verifyRegistration(request.email(), request.code(), request.password());
     }
 
     @PostMapping("/refresh")

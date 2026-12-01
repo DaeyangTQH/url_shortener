@@ -2,10 +2,24 @@ spring:
   application:
     name: url_shortener
 
-  messages:
-    basename: i18n/messages
-    encoding: UTF-8
+  web:
+    locale: en
+    locale-resolver: fixed
 
+  messages:
+    fallback-to-system-locale: false
+
+  mail:
+    host: ${SPRING_MAIL_HOST:}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    properties:
+      "[mail.smtp.auth]": ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH:false}
+      "[mail.smtp.starttls.enable]": ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE:false}
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
 
   datasource:
     url: jdbc:postgresql://localhost:5432/url_shortener
@@ -50,6 +64,8 @@ jwt:
   refresh-expiration-days: 15
 
 app:
+  mail:
+    from: ${APP_MAIL_FROM:}
   oauth2:
     frontend-redirect-url: http://localhost:5173
   base-url: http://localhost:8080

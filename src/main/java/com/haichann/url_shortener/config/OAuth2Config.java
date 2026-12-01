@@ -2,7 +2,7 @@ package com.haichann.url_shortener.config;
 
 import com.haichann.url_shortener.auth.oauth.OAuth2ProfileExtractor;
 import com.haichann.url_shortener.auth.oauth.OAuth2ProviderRegistry;
-import com.haichann.url_shortener.auth.oauth.OAuth2Service;
+import com.haichann.url_shortener.auth.service.OAuth2Service;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 

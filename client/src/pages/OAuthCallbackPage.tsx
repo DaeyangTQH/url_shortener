@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Card, Spin, Typography } from 'antd'
 import { setTokens } from '../lib/authStorage'
@@ -11,13 +11,9 @@ export function OAuthCallbackPage() {
   const refreshToken = params.get('refreshToken')
   const error = params.get('error')
 
-  const errorMessage = useMemo(() => {
-    if (!error) return null
-    if (error.startsWith('error.')) {
-      return error
-    }
-    return error
-  }, [error])
+  const errorMessage = error === 'error.google_link_required'
+    ? 'This email is already registered. Sign in with your password, then link Google from your Profile.'
+    : error
 
   useEffect(() => {
     if (errorMessage) {

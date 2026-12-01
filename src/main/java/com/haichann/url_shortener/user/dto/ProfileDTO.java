@@ -34,4 +34,10 @@ public class ProfileDTO {
 
     @Schema(description = "Assigned role name.", example = "USER")
     String roleName;
+
+    @Schema(description = "Whether the user has a local password.")
+    boolean hasPassword;
+
+    @Schema(description = "Whether the user has a linked Google account.")
+    boolean googleLinked;
 }

@@ -2,6 +2,7 @@ package com.haichann.url_shortener.user.controller;
 
 import com.haichann.url_shortener.common.base.ApiResponse;
 import com.haichann.url_shortener.user.dto.ChangePasswordRequest;
+import com.haichann.url_shortener.user.dto.SetupPasswordRequest;
 import com.haichann.url_shortener.user.dto.UpdateMyInfoRequest;
 import com.haichann.url_shortener.user.dto.ProfileDTO;
 import com.haichann.url_shortener.user.service.UserService;
@@ -14,12 +15,15 @@ import jakarta.validation.Valid;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -72,6 +76,23 @@ public class UserController {
         return ApiResponse.<Void>builder()
                 .message("Password changed successfully")
                 .build();
+    }
+
+    @PostMapping("me/password/setup/code")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Send a code to set the initial password")
+    public void sendPasswordSetupCode(@Parameter(hidden = true) Authentication authentication) {
+        userService.sendPasswordSetupCode(authentication.getName());
+    }
+
+    @PostMapping("me/password/setup")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Set the initial password using an email verification code")
+    public void setupPassword(
+            @Parameter(hidden = true) Authentication authentication,
+            @Valid @RequestBody SetupPasswordRequest request
+    ) {
+        userService.setupPassword(authentication.getName(), request);
     }
 
     @DeleteMapping("me")

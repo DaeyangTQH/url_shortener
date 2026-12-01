@@ -44,6 +44,8 @@ public interface AuthMapper {
     @Mapping(target = "user", source = "user")
     @Mapping(target = "provider", source = "profile.provider")
     @Mapping(target = "providerUserId", source = "profile.providerUserId")
+    @Mapping(target = "providerEmail", source = "profile.email")
+    @Mapping(target = "isEmailVerified", source = "profile.emailVerified")
     @Mapping(target = "linkedAt", source = "linkedAt")
     @Mapping(target = "isPrimary", source = "primary")
     UserIdentity toUserIdentity(User user, OAuthUserProfile profile, LocalDateTime linkedAt, boolean primary);

@@ -8,7 +8,9 @@ import com.haichann.url_shortener.auth.dto.AuthenticationResponse;
 
 public interface AuthenticationService {
     AuthenticationResponse login(LocalLoginRequest request);
-    AuthenticationResponse register(LocalRegisterRequest request);
+    String register(LocalRegisterRequest request);
+    void resendRegistrationCode(String email);
+    void verifyRegistration(String email, String code, String password);
     AuthenticationResponse refreshToken(RefreshTokenRequest refreshToken);
     void logout(String authorizationHeader, LogoutRequest request);
 

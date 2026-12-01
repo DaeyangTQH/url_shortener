@@ -1,5 +1,6 @@
 package com.haichann.url_shortener.auth.oauth;
 
+import com.haichann.url_shortener.auth.service.OAuth2Service;
 import com.haichann.url_shortener.common.exception.AppException;
 import com.haichann.url_shortener.common.exception.ErrorCode;
 import com.haichann.url_shortener.user.enums.AuthProvider;

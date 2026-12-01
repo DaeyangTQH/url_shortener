@@ -19,11 +19,17 @@ import java.io.IOException;
 public class OAuth2LoginFailureHandler implements AuthenticationFailureHandler {
 
     AppProperties appProperties;
+    GoogleLinkIntentRepository googleLinkIntentRepository;
 
     @Override
     public void onAuthenticationFailure(HttpServletRequest request,
                                         HttpServletResponse response,
                                         AuthenticationException exception) throws IOException {
+        if (googleLinkIntentRepository.consumeFailedCallback(request, response)) {
+            OAuth2LoginSuccessHandler.redirectGoogleLinkResult(appProperties, response, false);
+            return;
+        }
+
         String redirectUrl = UriComponentsBuilder
                 .fromUriString(appProperties.getOauth2().frontendRedirectUrl() + "/oauth/callback")
                 .queryParam("error", "oauth_failed")

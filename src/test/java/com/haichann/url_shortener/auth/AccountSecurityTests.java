@@ -1,0 +1,216 @@
+package com.haichann.url_shortener.auth;
+
+import com.haichann.url_shortener.auth.security.JwtHelper;
+import com.haichann.url_shortener.auth.verification.VerificationCodes;
+import com.haichann.url_shortener.auth.verification.VerificationPurpose;
+import com.haichann.url_shortener.notification.service.VerificationMailSender;
+import com.haichann.url_shortener.user.entity.User;
+import com.haichann.url_shortener.user.entity.UserIdentity;
+import com.haichann.url_shortener.user.enums.AuthProvider;
+import com.haichann.url_shortener.user.enums.UserStatus;
+import com.haichann.url_shortener.user.repository.RoleRepo;
+import com.haichann.url_shortener.user.repository.UserIdentityRepo;
+import com.haichann.url_shortener.user.repository.UserRepo;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.springframework.http.HttpHeaders.AUTHORIZATION;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class AccountSecurityTests {
+    private static final String AUTH = "/api/v1/auth";
+    private static final String PROFILE = "/api/v1/user/me";
+    private static final String OLD_PASSWORD = "Initial@123";
+    private static final String NEW_PASSWORD = "Replacement@123";
+
+    @Autowired MockMvc mvc;
+    @Autowired UserRepo users;
+    @Autowired UserIdentityRepo identities;
+    @Autowired RoleRepo roles;
+    @Autowired PasswordEncoder encoder;
+    @Autowired JwtHelper jwt;
+    @Autowired VerificationCodes verificationCodes;
+    @MockitoBean VerificationMailSender mail;
+
+    @Test
+    void googleOnlyUserCanSetPasswordOnceUsingTheCorrectPurpose() throws Exception {
+        User user = createUser(null);
+        identities.save(UserIdentity.builder()
+                .user(user)
+                .provider(AuthProvider.GOOGLE)
+                .providerUserId(UUID.randomUUID().toString())
+                .providerEmail(user.getEmail())
+                .isEmailVerified(true)
+                .isPrimary(true)
+                .build());
+        String authorization = "Bearer " + jwt.generateToken(user);
+        mvc.perform(get(PROFILE).header(AUTHORIZATION, authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.responseData.hasPassword").value(false))
+                .andExpect(jsonPath("$.responseData.googleLinked").value(true));
+        login(user.getEmail(), NEW_PASSWORD).andExpect(status().isUnauthorized());
+        change(authorization, OLD_PASSWORD, NEW_PASSWORD).andExpect(status().isConflict());
+        requestReset(user.getEmail()).andExpect(status().isAccepted()).andExpect(content().string(""));
+        reset(user.getEmail(), "123456").andExpect(status().isBadRequest());
+
+        var unrelatedCode = captureCode(user, VerificationPurpose.LINK_GOOGLE);
+        verificationCodes.send(user, VerificationPurpose.LINK_GOOGLE);
+        setup(authorization, unrelatedCode.get(5, TimeUnit.SECONDS)).andExpect(status().isBadRequest());
+        var code = captureCode(user, VerificationPurpose.INITIAL_PASSWORD);
+        mvc.perform(post(PROFILE + "/password/setup/code").header(AUTHORIZATION, authorization))
+                .andExpect(status().isNoContent());
+        String sentCode = code.get(5, TimeUnit.SECONDS);
+        setup(authorization, wrongCode(sentCode)).andExpect(status().isBadRequest());
+        login(user.getEmail(), NEW_PASSWORD).andExpect(status().isUnauthorized());
+        setup(authorization, sentCode).andExpect(status().isNoContent());
+        setup(authorization, sentCode).andExpect(status().isConflict());
+
+        String localAuthorization = "Bearer " + loginToken(user.getEmail(), NEW_PASSWORD, "accessToken");
+        mvc.perform(get(PROFILE).header(AUTHORIZATION, localAuthorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.responseData.id").value(user.getId().toString()))
+                .andExpect(jsonPath("$.responseData.hasPassword").value(true))
+                .andExpect(jsonPath("$.responseData.googleLinked").value(true))
+                .andExpect(jsonPath("$.responseData.passwordHash").doesNotExist());
+    }
+
+    @Test
+    void passwordChangeChecksCurrentPasswordAndUtf8LimitThenRevokesRefreshTokens() throws Exception {
+        User user = createUser(OLD_PASSWORD);
+        String authorization = "Bearer " + jwt.generateToken(user);
+        String refreshToken = loginToken(user.getEmail(), OLD_PASSWORD, "refreshToken");
+        String maxLengthPassword = "Aa1!" + "é".repeat(34);
+
+        change(authorization, "Wrong@123", NEW_PASSWORD).andExpect(status().isBadRequest());
+        change(authorization, OLD_PASSWORD, maxLengthPassword + "é").andExpect(status().isBadRequest());
+        login(user.getEmail(), OLD_PASSWORD).andExpect(status().isOk());
+        login(user.getEmail(), NEW_PASSWORD).andExpect(status().isUnauthorized());
+
+        change(authorization, OLD_PASSWORD, maxLengthPassword).andExpect(status().isOk());
+        login(user.getEmail(), OLD_PASSWORD).andExpect(status().isUnauthorized());
+        login(user.getEmail(), maxLengthPassword).andExpect(status().isOk());
+        assertRevoked(refreshToken);
+    }
+
+    @Test
+    void passwordResetResponseIsGenericAndCodeIsSingleUseAndRevokesAllRefreshTokens() throws Exception {
+        User user = createUser(OLD_PASSWORD);
+        String email = user.getEmail();
+        String firstRefresh = loginToken(email, OLD_PASSWORD, "refreshToken");
+        String secondRefresh = loginToken(email, OLD_PASSWORD, "refreshToken");
+        String missingEmail = UUID.randomUUID() + "@example.com";
+        var code = captureCode(user, VerificationPurpose.RESET_PASSWORD);
+        requestReset(missingEmail).andExpect(status().isAccepted()).andExpect(content().string(""));
+        requestReset(email).andExpect(status().isAccepted()).andExpect(content().string(""));
+
+        String sentCode = code.get(5, TimeUnit.SECONDS);
+        String expectedError = reset(missingEmail, sentCode).andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+        reset(email, wrongCode(sentCode)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(JsonPath.<String>read(expectedError, "$.message")));
+        login(email, OLD_PASSWORD).andExpect(status().isOk());
+        reset(email, sentCode).andExpect(status().isNoContent());
+        reset(email, sentCode).andExpect(status().isBadRequest());
+        login(email, OLD_PASSWORD).andExpect(status().isUnauthorized());
+        login(email, NEW_PASSWORD).andExpect(status().isOk());
+        assertRevoked(firstRefresh);
+        assertRevoked(secondRefresh);
+    }
+
+    private User createUser(String password) {
+        String username = UUID.randomUUID().toString();
+        return users.save(User.builder()
+                .username(username)
+                .email(username + "@example.com")
+                .emailVerified(true)
+                .avatarImageUrl("")
+                .status(UserStatus.ACTIVE)
+                .role(roles.findByRoleName("USER").orElseThrow())
+                .passwordHash(password == null ? null : encoder.encode(password))
+                .build());
+    }
+
+    private CompletableFuture<String> captureCode(User user, VerificationPurpose purpose) {
+        var code = new CompletableFuture<String>();
+        doAnswer(invocation -> {
+            code.complete(invocation.getArgument(2));
+            return null;
+        }).when(mail).send(eq(user.getEmail()), eq(purpose.name()), anyString());
+        return code;
+    }
+
+    private static String wrongCode(String code) {
+        return "000000".equals(code) ? "111111" : "000000";
+    }
+
+    private ResultActions login(String email, String password) throws Exception {
+        return mvc.perform(post(AUTH + "/login").contentType(APPLICATION_JSON).content("""
+                {"email":"%s","password":"%s"}
+                """.formatted(email, password)));
+    }
+
+    private String loginToken(String email, String password, String tokenProperty) throws Exception {
+        String response = login(email, password).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(response, "$.responseData." + tokenProperty);
+    }
+
+    private ResultActions setup(String authorization, String code) throws Exception {
+        return mvc.perform(post(PROFILE + "/password/setup").header(AUTHORIZATION, authorization)
+                .contentType(APPLICATION_JSON).content("""
+                        {"code":"%s","newPassword":"%s"}
+                        """.formatted(code, NEW_PASSWORD)));
+    }
+
+    private ResultActions change(String authorization, String current, String replacement) throws Exception {
+        return mvc.perform(patch(PROFILE + "/password").header(AUTHORIZATION, authorization)
+                .contentType(APPLICATION_JSON).content("""
+                        {"currentPassword":"%s","newPassword":"%s"}
+                        """.formatted(current, replacement)));
+    }
+
+    private ResultActions requestReset(String email) throws Exception {
+        String remoteIp = "2001:db8::" + UUID.randomUUID().toString().substring(0, 4);
+        return mvc.perform(post(AUTH + "/password/reset/code").with(request -> {
+            request.setRemoteAddr(remoteIp);
+            return request;
+        }).contentType(APPLICATION_JSON).content("""
+                {"email":"%s"}
+                """.formatted(email)));
+    }
+
+    private ResultActions reset(String email, String code) throws Exception {
+        return mvc.perform(post(AUTH + "/password/reset").contentType(APPLICATION_JSON).content("""
+                {"email":"%s","code":"%s","newPassword":"%s"}
+                """.formatted(email, code, NEW_PASSWORD)));
+    }
+
+    private void assertRevoked(String token) throws Exception {
+        mvc.perform(post(AUTH + "/refresh").contentType(APPLICATION_JSON).content("""
+                {"refreshToken":"%s"}
+                """.formatted(token))).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("REFRESH_TOKEN_REUSED"));
+    }
+}

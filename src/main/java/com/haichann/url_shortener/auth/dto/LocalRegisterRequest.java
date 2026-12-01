@@ -1,5 +1,6 @@
 package com.haichann.url_shortener.auth.dto;
 
+import com.haichann.url_shortener.user.dto.NewPassword;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 import lombok.*;
@@ -25,8 +26,6 @@ public class LocalRegisterRequest {
     String email;
 
     @Schema(description = "Password with uppercase, lowercase, number, and special character.", example = "Password@123", minLength = 8)
-    @NotBlank(message = "validation.not_blank")
-    @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z\\d]).{8,}$",
-            message = "validation.password.invalid")
+    @NewPassword
     String password;
 }
