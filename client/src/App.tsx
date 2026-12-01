@@ -5,6 +5,7 @@ import { AppLayout } from './components/AppLayout'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { OAuthCallbackPage } from './pages/OAuthCallbackPage'
 import { UrlsPage } from './pages/UrlsPage'
 import { UrlDetailPage } from './pages/UrlDetailPage'
@@ -59,6 +60,14 @@ export default function App() {
                 element={
                   <GuestOnly>
                     <RegisterPage />
+                  </GuestOnly>
+                }
+              />
+              <Route
+                path="/forgot-password"
+                element={
+                  <GuestOnly>
+                    <ForgotPasswordPage />
                   </GuestOnly>
                 }
               />

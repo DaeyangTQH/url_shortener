@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Alert, Button, Form, Input } from 'antd'
 import { ArrowRightOutlined } from '@ant-design/icons'
 import { useMutation } from '@tanstack/react-query'
@@ -10,6 +10,7 @@ import { AuthLayout } from '../components/AuthLayout'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const { state } = useLocation()
   const [form] = Form.useForm()
 
   const mutation = useMutation({
@@ -22,6 +23,9 @@ export function LoginPage() {
 
   return (
     <AuthLayout mode="login">
+        {state?.notice && !mutation.isError && (
+          <Alert type="success" showIcon className="form-feedback" message={state.notice} />
+        )}
 
         {mutation.isError && (
           <Alert
@@ -58,6 +62,9 @@ export function LoginPage() {
           <Button type="primary" htmlType="submit" className="auth-submit" block loading={mutation.isPending}>
             Sign in <ArrowRightOutlined />
           </Button>
+          <Link to="/forgot-password" style={{ display: 'inline-block', marginTop: 12 }}>
+            Forgot password?
+          </Link>
         </Form>
 
     </AuthLayout>

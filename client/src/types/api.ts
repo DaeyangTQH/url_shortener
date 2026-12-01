@@ -34,6 +34,8 @@ export interface Profile {
   status: string
   avatarImageUrl?: string
   emailVerified?: boolean
+  hasPassword: boolean
+  googleLinked: boolean
 }
 
 export interface UrlItem {
