@@ -6,7 +6,6 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import org.springframework.context.MessageSource;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -68,13 +67,7 @@ public class GlobalExceptionHandler {
         if (messageKey == null || messageKey.isBlank()) {
             return messageKey;
         }
-        // Prefer explicit default message so a missing bundle never surfaces the raw key silently.
-        Locale locale = LocaleContextHolder.getLocale();
-        String resolved = messageSource.getMessage(messageKey, args, messageKey, locale);
-        if (!messageKey.equals(resolved)) {
-            return resolved;
-        }
-        return messageSource.getMessage(messageKey, args, messageKey, Locale.ENGLISH);
+        return messageSource.getMessage(messageKey, args, messageKey, Locale.ROOT);
     }
 
 }

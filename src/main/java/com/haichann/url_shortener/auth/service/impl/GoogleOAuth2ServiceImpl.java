@@ -1,24 +1,27 @@
-package com.haichann.url_shortener.auth.oauth;
+package com.haichann.url_shortener.auth.service.impl;
 
+import com.haichann.url_shortener.auth.oauth.OAuthUserProfile;
+import com.haichann.url_shortener.auth.service.OAuth2Service;
 import com.haichann.url_shortener.common.exception.AppException;
 import com.haichann.url_shortener.common.exception.ErrorCode;
 import com.haichann.url_shortener.auth.security.JwtHelper;
-import com.haichann.url_shortener.auth.oauth.OAuthUserProfile;
 import com.haichann.url_shortener.auth.dto.AuthenticationResponse;
 import com.haichann.url_shortener.auth.mapper.AuthMapper;
+import com.haichann.url_shortener.auth.verification.VerificationCodes;
+import com.haichann.url_shortener.auth.verification.VerificationPurpose;
 import com.haichann.url_shortener.config.JwtProperties;
 import com.haichann.url_shortener.user.entity.User;
-import com.haichann.url_shortener.user.entity.UserIdentity;
 import com.haichann.url_shortener.user.enums.AuthProvider;
 import com.haichann.url_shortener.user.enums.UserStatus;
 import com.haichann.url_shortener.auth.repository.RefreshTokenRepo;
 import com.haichann.url_shortener.user.repository.RoleRepo;
 import com.haichann.url_shortener.user.repository.UserIdentityRepo;
 import com.haichann.url_shortener.user.repository.UserRepo;
-import com.haichann.url_shortener.auth.oauth.OAuth2Service;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -41,6 +44,8 @@ public class GoogleOAuth2ServiceImpl implements OAuth2Service {
     RefreshTokenRepo refreshTokenRepo;
     JwtHelper jwtHelper;
     AuthMapper authMapper;
+    PasswordEncoder passwordEncoder;
+    VerificationCodes verificationCodes;
 
     JwtProperties jwtProperties;
 
@@ -54,23 +59,19 @@ public class GoogleOAuth2ServiceImpl implements OAuth2Service {
     public AuthenticationResponse processLogin(OAuthUserProfile profile) {
         validateProfile(profile);
 
-        Optional<UserIdentity> existingIdentity =
-                userIdentityRepo.findByProviderAndProviderUserId(
-                        profile.getProvider(), profile.getProviderUserId());
+        Optional<Long> existingUserId = userIdentityRepo.findUserIdByProviderAndProviderUserId(
+                AuthProvider.GOOGLE, profile.getProviderUserId());
 
         User user;
-        if (existingIdentity.isPresent()) { // User has previously logged in with this Google account
-            user = existingIdentity.get().getUser();
-        } else { // New Google account, check if a local user with the same email exists
-            Optional<User> existingUser = userRepo.getUserByEmail(profile.getEmail());
-            if (existingUser.isPresent()) { // Local user exists, link the Google account to this user
-                user = existingUser.get();
-                ensureNoConflictingGoogleIdentity(user, profile);
-                createUserIdentity(user, profile, false);
-            } else { // No local user exists, create a new user and link the Google account
-                user = createOAuthUser(profile);
-                createUserIdentity(user, profile, true);
+        if (existingUserId.isPresent()) {
+            user = userRepo.lockByUserId(existingUserId.get())
+                    .orElseThrow(() -> new AppException(ErrorCode.PERMISSION_DENIED));
+        } else {
+            if (userRepo.existsByEmailIgnoreCase(profile.getEmail())) {
+                throw new AppException(ErrorCode.CONFLICT, "error.google_link_required");
             }
+            user = createOAuthUser(profile);
+            userIdentityRepo.save(authMapper.toUserIdentity(user, profile, LocalDateTime.now(), true));
         }
 
         if (!UserStatus.ACTIVE.equals(user.getStatus())) {
@@ -78,7 +79,7 @@ public class GoogleOAuth2ServiceImpl implements OAuth2Service {
         }
 
         user.setLastLoginAt(LocalDateTime.now());
-        if (profile.isEmailVerified()) {
+        if (user.getEmail().equalsIgnoreCase(profile.getEmail())) {
             user.setEmailVerified(true);
         }
         if (StringUtils.hasText(profile.getAvatarUrl())) {
@@ -93,23 +94,60 @@ public class GoogleOAuth2ServiceImpl implements OAuth2Service {
         return authMapper.toAuthenticationResponse(accessToken, refreshToken);
     }
 
+    public void sendLinkCode(String email) {
+        User user = userRepo.getUserByEmail(email).orElseThrow(GoogleOAuth2ServiceImpl::linkUnavailable);
+        requireLinkable(user);
+        verificationCodes.send(user, VerificationPurpose.LINK_GOOGLE);
+    }
+
+    @Transactional
+    public Long authorizeLink(String email, String code, String currentPassword) {
+        User user = userRepo.lockByEmail(email).orElseThrow(GoogleOAuth2ServiceImpl::linkUnavailable);
+        requireLinkable(user);
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "error.current_password_incorrect");
+        }
+        verificationCodes.verify(user, VerificationPurpose.LINK_GOOGLE, code);
+        return user.getId();
+    }
+
+    @Transactional
+    public void linkGoogle(Long userId, OAuthUserProfile profile) {
+        validateProfile(profile);
+        User user = userRepo.lockByUserId(userId).orElseThrow(GoogleOAuth2ServiceImpl::linkUnavailable);
+        requireLinkable(user);
+        if (!user.getEmail().equalsIgnoreCase(profile.getEmail())
+                || userIdentityRepo.findUserIdByProviderAndProviderUserId(
+                        AuthProvider.GOOGLE, profile.getProviderUserId()).isPresent()) {
+            throw linkUnavailable();
+        }
+        try {
+            userIdentityRepo.saveAndFlush(authMapper.toUserIdentity(user, profile, LocalDateTime.now(), false));
+        } catch (DataIntegrityViolationException exception) {
+            // A different account may have linked the same Google subject after our lookup.
+            throw linkUnavailable();
+        }
+    }
+
     // Validate that the OAuth profile contains all required information
     private void validateProfile(OAuthUserProfile profile) {
-        if (!StringUtils.hasText(profile.getProviderUserId())
+        if (profile.getProvider() != AuthProvider.GOOGLE
+                || !StringUtils.hasText(profile.getProviderUserId())
                 || !StringUtils.hasText(profile.getEmail())
                 || !profile.isEmailVerified()) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "error.oauth_profile_invalid");
         }
     }
 
-    // Ensure that the user does not already have a different Google identity linked
-    private void ensureNoConflictingGoogleIdentity(User user, OAuthUserProfile profile) {
-        userIdentityRepo.findByUserIdAndProvider(user.getId(), AuthProvider.GOOGLE)
-                .ifPresent(identity -> {
-                    if (!identity.getProviderUserId().equals(profile.getProviderUserId())) {
-                        throw new AppException(ErrorCode.CONFLICT, "error.google_account_mismatch");
-                    }
-                });
+    private void requireLinkable(User user) {
+        if (user.getStatus() != UserStatus.ACTIVE || user.getPasswordHash() == null
+                || userIdentityRepo.existsByUserIdAndProvider(user.getId(), AuthProvider.GOOGLE)) {
+            throw linkUnavailable();
+        }
+    }
+
+    private static AppException linkUnavailable() {
+        return new AppException(ErrorCode.CONFLICT, "error.google_link_unavailable");
     }
 
     private User createOAuthUser(OAuthUserProfile profile) {
@@ -119,10 +157,6 @@ public class GoogleOAuth2ServiceImpl implements OAuth2Service {
         User user = authMapper.toOAuthUser(profile, userRole, generateUsername(profile.getEmail()));
 
         return userRepo.save(user);
-    }
-
-    private void createUserIdentity(User user, OAuthUserProfile profile, boolean isPrimary) {
-        userIdentityRepo.save(authMapper.toUserIdentity(user, profile, LocalDateTime.now(), isPrimary));
     }
 
     private String generateUsername(String email) {

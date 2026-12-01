@@ -1,4 +1,4 @@
-package com.haichann.url_shortener.auth.oauth;
+package com.haichann.url_shortener.auth.service;
 
 import com.haichann.url_shortener.auth.oauth.OAuthUserProfile;
 import com.haichann.url_shortener.auth.dto.AuthenticationResponse;

@@ -1,5 +1,9 @@
 package com.haichann.url_shortener.config;
 
+import com.haichann.url_shortener.auth.oauth.GoogleLinkAuthorizationRequestResolver;
+import com.haichann.url_shortener.auth.oauth.GoogleLinkIntentRepository;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import com.haichann.url_shortener.auth.oauth.OAuth2LoginFailureHandler;
 import com.haichann.url_shortener.auth.oauth.OAuth2LoginSuccessHandler;
 import com.haichann.url_shortener.auth.security.JwtAuthenticationFilter;
@@ -38,12 +42,22 @@ public class SecurityConfig {
             "/v3/api-docs/**"
     };
 
+    private static final String[] PUBLIC_POST_ENDPOINTS = {
+            "/api/v1/auth/register/code",
+            "/api/v1/auth/register/verify",
+            "/api/v1/auth/password/reset/code",
+            "/api/v1/auth/password/reset"
+    };
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    JwtAuthenticationFilter jwtAuthenticationFilter,
                                                    OAuth2LoginSuccessHandler oauth2LoginSuccessHandler,
-                                                   OAuth2LoginFailureHandler oauth2LoginFailureHandler) throws Exception {
+                                                   OAuth2LoginFailureHandler oauth2LoginFailureHandler,
+                                                   GoogleLinkAuthorizationRequestResolver googleLinkAuthorizationRequestResolver,
+                                                   GoogleLinkIntentRepository googleLinkIntentRepository) throws Exception {
         http.csrf(AbstractHttpConfigurer::disable)
+                .securityContext(context -> context.securityContextRepository(new RequestAttributeSecurityContextRepository()))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(
@@ -52,10 +66,14 @@ public class SecurityConfig {
                 )
 
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.POST, PUBLIC_POST_ENDPOINTS).permitAll()
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
                         .anyRequest().authenticated())
 
                 .oauth2Login(oauth2 -> oauth2
+                        .authorizationEndpoint(endpoint -> endpoint
+                                .authorizationRequestResolver(googleLinkAuthorizationRequestResolver)
+                                .authorizationRequestRepository(googleLinkIntentRepository))
                         .successHandler(oauth2LoginSuccessHandler)
                         .failureHandler(oauth2LoginFailureHandler))
 

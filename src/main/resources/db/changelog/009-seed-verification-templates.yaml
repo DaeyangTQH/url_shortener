@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - changeSet:
+      id: 009-seed-verification-templates
+      author: doodle-qr
+      changes:
+        - sql:
+            sql: >-
+              INSERT INTO notification_template
+              (template_key, channel, subject_template, template_path, is_active, created_at, is_deleted)
+              VALUES
+              ('VERIFY_REGISTRATION_EMAIL', 'EMAIL', 'Verify your Doodle QR email', 'classpath:templates/verification-code.txt', true, CURRENT_TIMESTAMP, false),
+              ('INITIAL_PASSWORD', 'EMAIL', 'Set your Doodle QR password', 'classpath:templates/verification-code.txt', true, CURRENT_TIMESTAMP, false),
+              ('LINK_GOOGLE', 'EMAIL', 'Link Google to Doodle QR', 'classpath:templates/verification-code.txt', true, CURRENT_TIMESTAMP, false),
+              ('RESET_PASSWORD', 'EMAIL', 'Reset your Doodle QR password', 'classpath:templates/verification-code.txt', true, CURRENT_TIMESTAMP, false);

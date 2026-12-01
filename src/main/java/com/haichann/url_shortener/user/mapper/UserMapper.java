@@ -12,8 +12,10 @@ import org.mapstruct.NullValuePropertyMappingStrategy;
 @Mapper(componentModel = "spring")
 public interface UserMapper {
 
-    @Mapping(target = "roleName", source = "role.roleName")
-    ProfileDTO toProfileDTO(User user);
+    @Mapping(target = "roleName", source = "user.role.roleName")
+    @Mapping(target = "hasPassword", expression = "java(user != null && user.getPasswordHash() != null)")
+    @Mapping(target = "googleLinked", source = "googleLinked")
+    ProfileDTO toProfileDTO(User user, boolean googleLinked);
 
     @BeanMapping(ignoreByDefault = true, nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "username", source = "username")

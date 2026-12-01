@@ -17,8 +17,6 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import org.springframework.context.MessageSource;
-import org.springframework.context.NoSuchMessageException;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -28,6 +26,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 
 @Component
 @RequiredArgsConstructor
@@ -66,7 +65,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             response.setStatus(exception.getErrorCode().getStatusCode().value());
             response.setContentType("application/json");
             response.getWriter().write(objectMapper.writeValueAsString(ErrorResponse.builder()
-                    .message(resolveMessage(exception.getMessage()))
+                    .message(messageSource.getMessage(exception.getMessage(), null, exception.getMessage(), Locale.ROOT))
                     .error(exception.getErrorCode().name())
                     .timestamp(Instant.now())
                     .path(request.getRequestURI())
@@ -91,13 +90,5 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 });
 
         filterChain.doFilter(request, response);
-    }
-
-    private String resolveMessage(String messageKey) {
-        try {
-            return messageSource.getMessage(messageKey, null, LocaleContextHolder.getLocale());
-        } catch (NoSuchMessageException exception) {
-            return messageKey;
-        }
     }
 }
