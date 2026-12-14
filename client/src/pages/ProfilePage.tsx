@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, App as AntApp, Button, Card, Descriptions, Form, Input, Modal, Space, Spin, Tag, Typography } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { GOOGLE_AUTHORIZATION_URL } from '../api/authApi'
@@ -13,6 +13,7 @@ import {
 } from '../api/userApi'
 import { getErrorMessage } from '../api/http'
 import { EmailCodeField, NewPasswordFields } from '../components/CredentialFields'
+import { clearTokens } from '../lib/authStorage'
 
 type SecurityAction = 'setup' | 'change' | 'linkGoogle'
 type SecurityValues = { code: string; newPassword: string; currentPassword: string; confirmPassword: string }
@@ -24,6 +25,7 @@ const securityTitles: Record<SecurityAction, string> = {
 const profileKey = ['profile']
 
 export function ProfilePage() {
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { message } = AntApp.useApp()
   const [params, setParams] = useSearchParams()
@@ -54,9 +56,15 @@ export function ProfilePage() {
   const profile = query.data
 
   function finishPasswordChange(updatedAction: SecurityAction) {
+    if (updatedAction === 'change') {
+      clearTokens()
+      void navigate('/login', { replace: true, state: { notice: 'Password changed. Sign in again.' } })
+      return
+    }
+
     setAction(null)
     void queryClient.invalidateQueries({ queryKey: profileKey })
-    void message.success(updatedAction === 'setup' ? 'Password added.' : 'Password changed.')
+    void message.success('Password added.')
   }
 
   return (

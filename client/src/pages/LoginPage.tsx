@@ -4,7 +4,7 @@ import { ArrowRightOutlined } from '@ant-design/icons'
 import { useMutation } from '@tanstack/react-query'
 import { login } from '../api/authApi'
 import { getErrorMessage } from '../api/http'
-import { setTokens } from '../lib/authStorage'
+import { startSession } from '../lib/authStorage'
 
 import { AuthLayout } from '../components/AuthLayout'
 
@@ -16,7 +16,7 @@ export function LoginPage() {
   const mutation = useMutation({
     mutationFn: (values: { email: string; password: string }) => login(values.email, values.password),
     onSuccess: (auth) => {
-      setTokens(auth.accessToken, auth.refreshToken)
+      startSession(auth.accessToken, auth.refreshToken)
       navigate('/urls', { replace: true })
     },
   })

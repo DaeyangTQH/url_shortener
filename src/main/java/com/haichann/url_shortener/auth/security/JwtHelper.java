@@ -25,6 +25,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class JwtHelper {
 
+    private static final String CREDENTIALS_VERSION = "credentials_version";
+
     JwtProperties jwtProperties;
 
     public String validateToken(String token) {
@@ -52,6 +54,16 @@ public class JwtHelper {
         }
     }
 
+    static long credentialsVersion(JWTClaimsSet claims) {
+        try {
+            Long version = claims.getLongClaim(CREDENTIALS_VERSION);
+            // Tokens issued before credentials versioning belong to version zero.
+            return version == null ? 0L : version;
+        } catch (java.text.ParseException e) {
+            throw new AppException(ErrorCode.INVALID_TOKEN);
+        }
+    }
+
     public String generateToken(User user) {
         JWSHeader header = new JWSHeader(JWSAlgorithm.HS512);
 
@@ -63,6 +75,7 @@ public class JwtHelper {
                 .expirationTime(Date.from(Instant.now().plus(jwtProperties.getExpirationMinutes(), ChronoUnit.MINUTES)))
                 .claim("scope", buildScope(user))
                 .claim("email", user.getEmail())
+                .claim(CREDENTIALS_VERSION, user.getCredentialsVersion())
                 .build();
 
         JWSObject jwsObject = new JWSObject(header, new Payload(claims.toJSONObject()));

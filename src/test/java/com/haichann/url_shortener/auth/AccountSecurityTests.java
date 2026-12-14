@@ -3,6 +3,7 @@ package com.haichann.url_shortener.auth;
 import com.haichann.url_shortener.auth.security.JwtHelper;
 import com.haichann.url_shortener.auth.verification.VerificationCodes;
 import com.haichann.url_shortener.auth.verification.VerificationPurpose;
+import com.haichann.url_shortener.config.JwtProperties;
 import com.haichann.url_shortener.notification.service.VerificationMailSender;
 import com.haichann.url_shortener.user.entity.User;
 import com.haichann.url_shortener.user.entity.UserIdentity;
@@ -12,6 +13,9 @@ import com.haichann.url_shortener.user.repository.RoleRepo;
 import com.haichann.url_shortener.user.repository.UserIdentityRepo;
 import com.haichann.url_shortener.user.repository.UserRepo;
 import com.jayway.jsonpath.JsonPath;
+import com.nimbusds.jose.JWSObject;
+import com.nimbusds.jose.Payload;
+import com.nimbusds.jose.crypto.MACSigner;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -51,6 +55,7 @@ class AccountSecurityTests {
     @Autowired RoleRepo roles;
     @Autowired PasswordEncoder encoder;
     @Autowired JwtHelper jwt;
+    @Autowired JwtProperties jwtProperties;
     @Autowired VerificationCodes verificationCodes;
     @MockitoBean VerificationMailSender mail;
 
@@ -86,40 +91,50 @@ class AccountSecurityTests {
         login(user.getEmail(), NEW_PASSWORD).andExpect(status().isUnauthorized());
         setup(authorization, sentCode).andExpect(status().isNoContent());
         setup(authorization, sentCode).andExpect(status().isConflict());
+        profile(authorization).andExpect(status().isOk());
 
-        String localAuthorization = "Bearer " + loginToken(user.getEmail(), NEW_PASSWORD, "accessToken");
-        mvc.perform(get(PROFILE).header(AUTHORIZATION, localAuthorization))
+        profile(loginSession(user.getEmail(), NEW_PASSWORD).authorization())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.responseData.id").value(user.getId().toString()))
                 .andExpect(jsonPath("$.responseData.hasPassword").value(true))
                 .andExpect(jsonPath("$.responseData.googleLinked").value(true))
-                .andExpect(jsonPath("$.responseData.passwordHash").doesNotExist());
+                .andExpect(jsonPath("$.responseData.passwordHash").doesNotExist())
+                .andExpect(jsonPath("$.responseData.credentialsVersion").doesNotExist());
     }
 
     @Test
-    void passwordChangeChecksCurrentPasswordAndUtf8LimitThenRevokesRefreshTokens() throws Exception {
-        User user = createUser(OLD_PASSWORD);
-        String authorization = "Bearer " + jwt.generateToken(user);
-        String refreshToken = loginToken(user.getEmail(), OLD_PASSWORD, "refreshToken");
+    void passwordChangeChecksCurrentPasswordAndUtf8LimitThenRevokesAllSessions() throws Exception {
+        String email = createUser(OLD_PASSWORD).getEmail();
+        var first = loginSession(email, OLD_PASSWORD);
+        var second = loginSession(email, OLD_PASSWORD);
+        String legacyAuthorization = legacyAuthorization(first);
         String maxLengthPassword = "Aa1!" + "é".repeat(34);
 
-        change(authorization, "Wrong@123", NEW_PASSWORD).andExpect(status().isBadRequest());
-        change(authorization, OLD_PASSWORD, maxLengthPassword + "é").andExpect(status().isBadRequest());
-        login(user.getEmail(), OLD_PASSWORD).andExpect(status().isOk());
-        login(user.getEmail(), NEW_PASSWORD).andExpect(status().isUnauthorized());
+        change(first.authorization(), "Wrong@123", NEW_PASSWORD).andExpect(status().isBadRequest());
+        change(first.authorization(), OLD_PASSWORD, maxLengthPassword + "é").andExpect(status().isBadRequest());
+        login(email, OLD_PASSWORD).andExpect(status().isOk());
+        login(email, NEW_PASSWORD).andExpect(status().isUnauthorized());
+        profile(first.authorization()).andExpect(status().isOk());
+        profile(second.authorization()).andExpect(status().isOk());
+        profile(legacyAuthorization).andExpect(status().isOk());
 
-        change(authorization, OLD_PASSWORD, maxLengthPassword).andExpect(status().isOk());
-        login(user.getEmail(), OLD_PASSWORD).andExpect(status().isUnauthorized());
-        login(user.getEmail(), maxLengthPassword).andExpect(status().isOk());
-        assertRevoked(refreshToken);
+        change(first.authorization(), OLD_PASSWORD, maxLengthPassword).andExpect(status().isOk());
+        assertRevoked(first);
+        assertRevoked(second);
+        profile(legacyAuthorization).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("TOKEN_REVOKED"));
+        login(email, OLD_PASSWORD).andExpect(status().isUnauthorized());
+        profile(loginSession(email, maxLengthPassword).authorization()).andExpect(status().isOk());
     }
 
     @Test
-    void passwordResetResponseIsGenericAndCodeIsSingleUseAndRevokesAllRefreshTokens() throws Exception {
+    void passwordResetResponseIsGenericAndCodeIsSingleUseAndRevokesAllSessions() throws Exception {
         User user = createUser(OLD_PASSWORD);
         String email = user.getEmail();
-        String firstRefresh = loginToken(email, OLD_PASSWORD, "refreshToken");
-        String secondRefresh = loginToken(email, OLD_PASSWORD, "refreshToken");
+        var first = loginSession(email, OLD_PASSWORD);
+        var second = loginSession(email, OLD_PASSWORD);
+        profile(first.authorization()).andExpect(status().isOk());
+        profile(second.authorization()).andExpect(status().isOk());
         String missingEmail = UUID.randomUUID() + "@example.com";
         var code = captureCode(user, VerificationPurpose.RESET_PASSWORD);
         requestReset(missingEmail).andExpect(status().isAccepted()).andExpect(content().string(""));
@@ -134,9 +149,9 @@ class AccountSecurityTests {
         reset(email, sentCode).andExpect(status().isNoContent());
         reset(email, sentCode).andExpect(status().isBadRequest());
         login(email, OLD_PASSWORD).andExpect(status().isUnauthorized());
-        login(email, NEW_PASSWORD).andExpect(status().isOk());
-        assertRevoked(firstRefresh);
-        assertRevoked(secondRefresh);
+        assertRevoked(first);
+        assertRevoked(second);
+        profile(loginSession(email, NEW_PASSWORD).authorization()).andExpect(status().isOk());
     }
 
     private User createUser(String password) {
@@ -171,10 +186,25 @@ class AccountSecurityTests {
                 """.formatted(email, password)));
     }
 
-    private String loginToken(String email, String password, String tokenProperty) throws Exception {
+    private Session loginSession(String email, String password) throws Exception {
         String response = login(email, password).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(response, "$.responseData." + tokenProperty);
+        return new Session(
+                "Bearer " + JsonPath.<String>read(response, "$.responseData.accessToken"),
+                JsonPath.read(response, "$.responseData.refreshToken"));
+    }
+
+    private ResultActions profile(String authorization) throws Exception {
+        return mvc.perform(get(PROFILE).header(AUTHORIZATION, authorization));
+    }
+
+    private String legacyAuthorization(Session session) throws Exception {
+        var token = JWSObject.parse(session.authorization().substring("Bearer ".length()));
+        var claims = token.getPayload().toJSONObject();
+        claims.remove("credentials_version");
+        var legacy = new JWSObject(token.getHeader(), new Payload(claims));
+        legacy.sign(new MACSigner(jwtProperties.getSecretKey().getBytes()));
+        return "Bearer " + legacy.serialize();
     }
 
     private ResultActions setup(String authorization, String code) throws Exception {
@@ -207,10 +237,15 @@ class AccountSecurityTests {
                 """.formatted(email, code, NEW_PASSWORD)));
     }
 
-    private void assertRevoked(String token) throws Exception {
+    private void assertRevoked(Session session) throws Exception {
+        profile(session.authorization()).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("TOKEN_REVOKED"));
         mvc.perform(post(AUTH + "/refresh").contentType(APPLICATION_JSON).content("""
                 {"refreshToken":"%s"}
-                """.formatted(token))).andExpect(status().isUnauthorized())
+                """.formatted(session.refreshToken()))).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("REFRESH_TOKEN_REUSED"));
+    }
+
+    private record Session(String authorization, String refreshToken) {
     }
 }

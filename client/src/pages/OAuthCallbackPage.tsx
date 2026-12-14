@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Card, Spin, Typography } from 'antd'
 import { exchangeOAuthLogin } from '../api/authApi'
 import { getErrorMessage } from '../api/http'
-import { setTokens } from '../lib/authStorage'
+import { startSession } from '../lib/authStorage'
 import type { AuthenticationResponse } from '../types/api'
 
 export function OAuthCallbackPage() {
@@ -24,7 +24,7 @@ export function OAuthCallbackPage() {
     exchange.current ??= exchangeOAuthLogin()
     void exchange.current.then(({ accessToken, refreshToken }) => {
       if (!active) return
-      setTokens(accessToken, refreshToken)
+      startSession(accessToken, refreshToken)
       navigate('/urls', { replace: true })
     }).catch((error: unknown) => {
       if (active) setExchangeError(getErrorMessage(error, 'Google sign-in failed. Sign in again.'))

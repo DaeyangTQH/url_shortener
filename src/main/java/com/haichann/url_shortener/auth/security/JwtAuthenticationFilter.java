@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haichann.url_shortener.common.base.ErrorResponse;
 import com.haichann.url_shortener.common.exception.AppException;
 import com.haichann.url_shortener.common.exception.ErrorCode;
-import com.haichann.url_shortener.auth.security.JwtHelper;
 import com.haichann.url_shortener.user.enums.UserStatus;
 import com.haichann.url_shortener.user.repository.UserRepo;
 import com.haichann.url_shortener.auth.service.AccessTokenBlacklistService;
@@ -54,13 +53,31 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
         String token = authorizationHeader.substring(BEARER_PREFIX.length());
-        String email;
         try {
             JWTClaimsSet claims = jwtHelper.validateTokenAndGetClaims(token);
             if (accessTokenBlacklistService.isBlacklisted(claims.getJWTID())) {
                 throw new AppException(ErrorCode.TOKEN_REVOKED);
             }
-            email = claims.getSubject();
+            long credentialsVersion = JwtHelper.credentialsVersion(claims);
+            userRepo.getUserByEmail(claims.getSubject())
+                    .filter(user -> UserStatus.ACTIVE.equals(user.getStatus()))
+                    .ifPresent(user -> {
+                        if (user.getCredentialsVersion() != credentialsVersion) {
+                            throw new AppException(ErrorCode.TOKEN_REVOKED);
+                        }
+
+                        String roleName = user.getRole() == null ? "" : user.getRole().getRoleName();
+                        var authorities = roleName.isBlank()
+                                ? List.<SimpleGrantedAuthority>of()
+                                : List.of(new SimpleGrantedAuthority(roleName));
+
+                        var authentication = new UsernamePasswordAuthenticationToken(
+                                user.getEmail(),
+                                null,
+                                authorities
+                        );
+                        SecurityContextHolder.getContext().setAuthentication(authentication);
+                    });
         } catch (AppException exception) {
             response.setStatus(exception.getErrorCode().getStatusCode().value());
             response.setContentType("application/json");
@@ -72,22 +89,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     .build()));
             return;
         }
-
-        userRepo.getUserByEmail(email)
-                .filter(user -> UserStatus.ACTIVE.equals(user.getStatus()))
-                .ifPresent(user -> {
-                    String roleName = user.getRole() == null ? "" : user.getRole().getRoleName();
-                    var authorities = roleName.isBlank()
-                            ? List.<SimpleGrantedAuthority>of()
-                            : List.of(new SimpleGrantedAuthority(roleName));
-
-                    var authentication = new UsernamePasswordAuthenticationToken(
-                            user.getEmail(),
-                            null,
-                            authorities
-                    );
-                    SecurityContextHolder.getContext().setAuthentication(authentication);
-                });
 
         filterChain.doFilter(request, response);
     }

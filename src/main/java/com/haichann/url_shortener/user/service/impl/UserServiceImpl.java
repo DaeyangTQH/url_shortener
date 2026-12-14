@@ -158,6 +158,7 @@ public class UserServiceImpl implements UserService {
 
     private void replacePasswordAndRevokeSessions(User user, String password) {
         user.setPasswordHash(passwordEncoder.encode(password));
+        user.setCredentialsVersion(user.getCredentialsVersion() + 1);
         refreshTokenRepo.revokeAllForUser(user.getId(), LocalDateTime.now());
     }
 
