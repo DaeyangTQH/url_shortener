@@ -29,6 +29,10 @@ public class User extends BaseEntity {
 
     String username;
     String passwordHash;
+
+    @Column(name = "credentials_version", nullable = false)
+    long credentialsVersion;
+
     String email;
     Boolean emailVerified;
     @Enumerated(EnumType.STRING)

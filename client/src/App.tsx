@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { App as AntApp, ConfigProvider } from 'antd'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { AppLayout } from './components/AppLayout'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { LoginPage } from './pages/LoginPage'
@@ -11,15 +11,7 @@ import { UrlsPage } from './pages/UrlsPage'
 import { UrlDetailPage } from './pages/UrlDetailPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { isAuthenticated } from './lib/authStorage'
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-})
+import { queryClient } from './lib/queryClient'
 
 function GuestOnly({ children }: { children: React.ReactNode }) {
   if (isAuthenticated()) {

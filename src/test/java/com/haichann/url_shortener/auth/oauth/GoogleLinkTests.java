@@ -1,13 +1,16 @@
 package com.haichann.url_shortener.auth.oauth;
 
+import com.haichann.url_shortener.auth.controller.AuthController;
 import com.haichann.url_shortener.auth.mapper.AuthMapper;
 import com.haichann.url_shortener.auth.repository.RefreshTokenRepo;
 import com.haichann.url_shortener.auth.security.JwtHelper;
+import com.haichann.url_shortener.auth.service.AuthenticationService;
 import com.haichann.url_shortener.auth.service.impl.GoogleOAuth2ServiceImpl;
 import com.haichann.url_shortener.auth.verification.VerificationCodes;
 import com.haichann.url_shortener.auth.verification.VerificationPurpose;
 import com.haichann.url_shortener.common.exception.AppException;
 import com.haichann.url_shortener.common.exception.ErrorCode;
+import com.haichann.url_shortener.common.exception.GlobalExceptionHandler;
 import com.haichann.url_shortener.config.AppProperties;
 import com.haichann.url_shortener.config.JwtProperties;
 import com.haichann.url_shortener.user.entity.User;
@@ -21,9 +24,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.support.StaticMessageSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.config.oauth2.client.CommonOAuth2Provider;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -33,11 +38,20 @@ import org.springframework.security.oauth2.client.authentication.OAuth2Authentic
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -47,6 +61,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.http.HttpHeaders.CACHE_CONTROL;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class GoogleLinkTests {
     private static final String EMAIL = "local@example.com";
@@ -55,6 +75,7 @@ class GoogleLinkTests {
     private static final String CODE = "654321";
     private static final long USER_ID = 7L;
     private static final String FRONTEND = "http://localhost:5173";
+    private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
     private final UserIdentityRepo identities = mock(UserIdentityRepo.class);
     private final UserRepo users = mock(UserRepo.class);
@@ -70,10 +91,13 @@ class GoogleLinkTests {
             new InMemoryClientRegistrationRepository(CommonOAuth2Provider.GOOGLE.getBuilder("google")
                     .clientId("test-google-id").clientSecret("test-google-secret").build()), intents);
     private final AppProperties properties = new AppProperties("http://localhost:8080", new AppProperties.OAuth2(FRONTEND));
+    private final OAuth2LoginHandoff handoff = new OAuth2LoginHandoff(Clock.fixed(NOW, ZoneOffset.UTC));
     private final OAuth2LoginSuccessHandler success = new OAuth2LoginSuccessHandler(
             new OAuth2ProviderRegistry(Map.of(AuthProvider.GOOGLE, google),
-                    Map.of(AuthProvider.GOOGLE, new GoogleOAuth2ProfileExtractor(mapper))), google, intents, properties);
+                    Map.of(AuthProvider.GOOGLE, new GoogleOAuth2ProfileExtractor(mapper))), google, intents, handoff, properties);
     private final OAuth2LoginFailureHandler failure = new OAuth2LoginFailureHandler(properties, intents);
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new AuthController(mock(AuthenticationService.class), handoff))
+            .setControllerAdvice(new GlobalExceptionHandler(new StaticMessageSource())).build();
 
     private User local;
 
@@ -139,11 +163,54 @@ class GoogleLinkTests {
                 .thenReturn(Optional.of(USER_ID));
         when(jwt.generateToken(local)).thenReturn("regular-access-token");
         when(jwt.generateRefreshToken()).thenReturn("regular-refresh-token");
+        var request = new MockHttpServletRequest();
         var login = new MockHttpServletResponse();
-        success.onAuthenticationSuccess(new MockHttpServletRequest(), login, authentication(EMAIL, true));
-        assertThat(login.getRedirectedUrl()).isEqualTo(FRONTEND
-                + "/oauth/callback?accessToken=regular-access-token&refreshToken=regular-refresh-token");
+        success.onAuthenticationSuccess(request, login, authentication(EMAIL, true));
+        assertThat(login.getRedirectedUrl()).isEqualTo(FRONTEND + "/oauth/callback");
         verify(jwt).generateToken(local);
+
+        var session = (MockHttpSession) request.getSession(false);
+        mvc.perform(exchangeRequest()).andExpect(status().isUnauthorized());
+        mvc.perform(exchangeRequest().session(new MockHttpSession())).andExpect(status().isUnauthorized());
+        mvc.perform(exchangeRequest().session(session))
+                .andExpect(status().isOk())
+                .andExpect(header().string(CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.responseData.accessToken").value("regular-access-token"))
+                .andExpect(jsonPath("$.responseData.refreshToken").value("regular-refresh-token"));
+        assertThat(session.isInvalid()).isTrue();
+        mvc.perform(exchangeRequest().session(session)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void oauthExchangeRejectsHandoffAtExpiration() throws Exception {
+        var request = new MockHttpServletRequest();
+        var issued = new OAuth2LoginHandoff(Clock.fixed(NOW.minusSeconds(60), ZoneOffset.UTC));
+        issued.store(request, mapper.toAuthenticationResponse("access", "refresh"));
+        mvc.perform(exchangeRequest().session((MockHttpSession) request.getSession(false)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.responseData").doesNotExist());
+    }
+
+    @Test
+    void concurrentExchangesReturnTokensOnlyOnce() throws Exception {
+        var request = new MockHttpServletRequest();
+        handoff.store(request, mapper.toAuthenticationResponse("access", "refresh"));
+        var session = (MockHttpSession) request.getSession(false);
+        var start = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> exchange = () -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(exchangeRequest().session(session)).andReturn().getResponse().getStatus();
+            };
+            var first = executor.submit(exchange);
+            var second = executor.submit(exchange);
+            assertThat(List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 401);
+        }
+    }
+
+    private static MockHttpServletRequestBuilder exchangeRequest() {
+        return post("/api/v1/auth/oauth/exchange").contentType(APPLICATION_JSON).content("{}");
     }
 
     @Test

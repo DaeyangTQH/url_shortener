@@ -7,11 +7,16 @@ import com.haichann.url_shortener.auth.dto.RegistrationVerificationRequest;
 import com.haichann.url_shortener.auth.dto.LogoutRequest;
 import com.haichann.url_shortener.auth.dto.RefreshTokenRequest;
 import com.haichann.url_shortener.auth.dto.AuthenticationResponse;
+import com.haichann.url_shortener.auth.oauth.OAuth2LoginHandoff;
 import com.haichann.url_shortener.auth.service.AuthenticationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import com.haichann.url_shortener.auth.dto.LocalLoginRequest;
@@ -29,6 +34,15 @@ import lombok.experimental.FieldDefaults;
 public class AuthController {
 
     AuthenticationService authenticationService;
+    OAuth2LoginHandoff loginHandoff;
+
+    @PostMapping(path = "/oauth/exchange", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Exchange a completed OAuth browser session for tokens once")
+    public ResponseEntity<ApiResponse<AuthenticationResponse>> exchangeOAuthLogin(HttpServletRequest request) {
+        var tokens = loginHandoff.exchange(request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.<AuthenticationResponse>builder().responseData(tokens).build());
+    }
 
     @PostMapping("/login")
     @Operation(

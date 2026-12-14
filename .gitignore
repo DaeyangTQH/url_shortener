@@ -45,5 +45,5 @@ client/dist/
 docker-compose.dev.yaml
 
 rules.md
-
-schema.png
+docs
+docs/schema.png
