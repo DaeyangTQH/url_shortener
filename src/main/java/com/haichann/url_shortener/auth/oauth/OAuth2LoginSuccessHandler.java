@@ -31,6 +31,7 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
     OAuth2ProviderRegistry oauth2ProviderRegistry;
     GoogleOAuth2ServiceImpl googleOAuth2Service;
     GoogleLinkIntentRepository googleLinkIntentRepository;
+    OAuth2LoginHandoff loginHandoff;
 
     AppProperties appProperties;
 
@@ -54,17 +55,8 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
             AuthenticationResponse authResponse =
                     oauth2ProviderRegistry.getService(provider).processLogin(profile);
 
-            // The OAuth handshake session is no longer needed once the JWT is issued
-            invalidateSession(request);
-
-            String redirectUrl = UriComponentsBuilder
-                    .fromUriString(appProperties.getOauth2().frontendRedirectUrl() + CALLBACK_PATH)
-                    .queryParam("accessToken", authResponse.getAccessToken())
-                    .queryParam("refreshToken", authResponse.getRefreshToken())
-                    .build()
-                    .toUriString();
-
-            response.sendRedirect(redirectUrl);
+            loginHandoff.store(request, authResponse);
+            response.sendRedirect(appProperties.getOauth2().frontendRedirectUrl() + CALLBACK_PATH);
         } catch (AppException exception) {
             redirectWithError(request, response, exception.getMessage());
         } catch (Exception exception) {

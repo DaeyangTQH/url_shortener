@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { http } from './http'
 import type { ApiResponse, AuthenticationResponse } from '../types/api'
 
@@ -11,6 +12,17 @@ export async function login(email: string, password: string): Promise<Authentica
   })
   if (!data.responseData) {
     throw new Error(data.message ?? 'Login failed')
+  }
+  return data.responseData
+}
+
+export async function exchangeOAuthLogin(): Promise<AuthenticationResponse> {
+  const { data } = await axios.post<ApiResponse<AuthenticationResponse>>('/api/v1/auth/oauth/exchange', {}, {
+    baseURL: http.defaults.baseURL,
+    withCredentials: true,
+  })
+  if (!data.responseData) {
+    throw new Error(data.message ?? 'Google sign-in did not return a session')
   }
   return data.responseData
 }

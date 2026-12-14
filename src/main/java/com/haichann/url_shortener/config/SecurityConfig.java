@@ -43,6 +43,7 @@ public class SecurityConfig {
     };
 
     private static final String[] PUBLIC_POST_ENDPOINTS = {
+            "/api/v1/auth/oauth/exchange",
             "/api/v1/auth/register/code",
             "/api/v1/auth/register/verify",
             "/api/v1/auth/password/reset/code",
