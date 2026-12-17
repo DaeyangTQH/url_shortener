@@ -9,7 +9,7 @@ import { GOOGLE_AUTHORIZATION_URL } from '../api/authApi'
 const headings = {
   login: ['01 / Sign in', 'Sign in to Doodle QR', 'Sign in to manage your links and QR codes.'],
   register: ['02 / Register', 'Create your account', 'Set up your Doodle QR workspace.'],
-  verify: ['02 / Register', 'Verify your email', 'Enter the six-digit code sent to your email to activate your account.'],
+  verify: ['02 / Register', 'Verify your email', 'Confirm your email and choose your sign-in details.'],
   reset: ['01 / Account recovery', 'Reset your password', 'Use an email verification code to choose a new password.'],
 }
 

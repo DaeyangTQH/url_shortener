@@ -57,15 +57,26 @@ public class VerificationCodes {
     private final JwtProperties jwtProperties;
     private final VerificationMailSender mail;
 
+    public void sendRegistration(String email) {
+        send(registrationKey(email), email, VerificationPurpose.VERIFY_REGISTRATION_EMAIL);
+    }
+
+    public void verifyRegistration(String email, String code) {
+        verify(registrationKey(email), code);
+    }
+
     public void send(User user, VerificationPurpose purpose) {
-        String key = key(user, purpose);
+        send(key(user, purpose), user.getEmail(), purpose);
+    }
+
+    private void send(String key, String email, VerificationPurpose purpose) {
         String challenge = UUID.randomUUID().toString();
         String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
         if (!Long.valueOf(1).equals(redis.execute(ISSUE, List.of(key, key + ":cooldown"), challenge, mac(key + ':' + challenge + ':' + code)))) {
             throw new AppException(ErrorCode.RATE_LIMITED);
         }
         try {
-            mail.send(user.getEmail(), purpose.name(), code);
+            mail.send(email, purpose.name(), code);
         } catch (AppException ex) {
             redis.execute(CLEAR_FAILED, List.of(key), challenge);
             throw ex;
@@ -73,7 +84,10 @@ public class VerificationCodes {
     }
 
     public void verify(User user, VerificationPurpose purpose, String code) {
-        String key = key(user, purpose);
+        verify(key(user, purpose), code);
+    }
+
+    private void verify(String key, String code) {
         Object challenge = redis.opsForHash().get(key, "challengeId");
         if (challenge == null || !Long.valueOf(1).equals(redis.execute(CHECK, List.of(key), challenge.toString(),
                 mac(key + ':' + challenge + ':' + code)))) {
@@ -85,6 +99,11 @@ public class VerificationCodes {
         return Long.valueOf(1).equals(redis.execute(LIMIT, List.of(
                 "account-verification:reset:email:" + mac(email.strip().toLowerCase(Locale.ROOT)),
                 "account-verification:reset:ip:" + ip)));
+    }
+
+    private String registrationKey(String email) {
+        return "account-verification:" + VerificationPurpose.VERIFY_REGISTRATION_EMAIL + ':'
+                + mac(email.strip().toLowerCase(Locale.ROOT));
     }
 
     private static String key(User user, VerificationPurpose purpose) {

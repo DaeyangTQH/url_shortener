@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 011-require-email-verification-before-signup
+      author: doodle-qr
+      changes:
+        - delete:
+            tableName: app_user
+            where: status = 'PENDING_VERIFICATION'
+        - sql:
+            sql: CREATE UNIQUE INDEX uk_app_user_email_ci ON app_user (lower(email))
