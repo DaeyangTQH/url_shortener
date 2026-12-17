@@ -27,16 +27,12 @@ export async function exchangeOAuthLogin(): Promise<AuthenticationResponse> {
   return data.responseData
 }
 
-export async function register(username: string, email: string, password: string): Promise<void> {
-  await http.post('/api/v1/auth/register', { username, email, password })
+export async function sendRegistrationCode(email: string): Promise<void> {
+  await http.post('/api/v1/auth/register', { email })
 }
 
-export async function resendRegistrationCode(email: string): Promise<void> {
-  await http.post('/api/v1/auth/register/code', { email })
-}
-
-export async function verifyRegistration(email: string, code: string, password: string): Promise<void> {
-  await http.post('/api/v1/auth/register/verify', { email, code, password })
+export async function verifyRegistration(email: string, code: string, username: string, password: string): Promise<void> {
+  await http.post('/api/v1/auth/register/verify', { email, code, username, password })
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {

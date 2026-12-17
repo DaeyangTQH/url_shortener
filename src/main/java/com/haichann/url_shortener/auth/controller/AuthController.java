@@ -1,7 +1,6 @@
 package com.haichann.url_shortener.auth.controller;
 
 import com.haichann.url_shortener.common.base.ApiResponse;
-import com.haichann.url_shortener.auth.dto.LocalRegisterRequest;
 import com.haichann.url_shortener.auth.dto.RegistrationEmailRequest;
 import com.haichann.url_shortener.auth.dto.RegistrationVerificationRequest;
 import com.haichann.url_shortener.auth.dto.LogoutRequest;
@@ -58,22 +57,16 @@ public class AuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    @Operation(summary = "Register a local account pending email verification")
-    public void register(@Valid @RequestBody LocalRegisterRequest request) {
-        String email = authenticationService.register(request);
-        authenticationService.resendRegistrationCode(email);
-    }
-
-    @PostMapping("/register/code")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void resendRegistrationCode(@Valid @RequestBody RegistrationEmailRequest request) {
-        authenticationService.resendRegistrationCode(request.email());
+    @Operation(summary = "Send a verification code before creating a local account")
+    public void register(@Valid @RequestBody RegistrationEmailRequest request) {
+        authenticationService.sendRegistrationCode(request.email());
     }
 
     @PostMapping("/register/verify")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Verify the email and create a local account")
     public void verifyRegistration(@Valid @RequestBody RegistrationVerificationRequest request) {
-        authenticationService.verifyRegistration(request.email(), request.code(), request.password());
+        authenticationService.verifyRegistration(request);
     }
 
     @PostMapping("/refresh")

@@ -4,7 +4,7 @@ import com.haichann.url_shortener.common.exception.AppException;
 import com.haichann.url_shortener.common.exception.ErrorCode;
 import com.haichann.url_shortener.auth.security.JwtHelper;
 import com.haichann.url_shortener.auth.dto.LocalLoginRequest;
-import com.haichann.url_shortener.auth.dto.LocalRegisterRequest;
+import com.haichann.url_shortener.auth.dto.RegistrationVerificationRequest;
 import com.haichann.url_shortener.auth.dto.LogoutRequest;
 import com.haichann.url_shortener.auth.dto.RefreshTokenRequest;
 import com.haichann.url_shortener.auth.dto.AuthenticationResponse;
@@ -19,11 +19,11 @@ import com.haichann.url_shortener.user.repository.UserRepo;
 import com.haichann.url_shortener.auth.service.AccessTokenBlacklistService;
 import com.haichann.url_shortener.auth.service.AuthenticationService;
 import com.haichann.url_shortener.auth.verification.VerificationCodes;
-import com.haichann.url_shortener.auth.verification.VerificationPurpose;
 import com.nimbusds.jwt.JWTClaimsSet;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -66,9 +67,6 @@ public class AuthenticationServiceImpl implements AuthenticationService {
             throw new AppException(ErrorCode.INVALID_CREDENTIALS);
         }
 
-        if (UserStatus.PENDING_VERIFICATION.equals(user.getStatus())) {
-            throw new AppException(ErrorCode.PERMISSION_DENIED, "error.registration_verification_required");
-        }
         if (!UserStatus.ACTIVE.equals(user.getStatus())) {
             throw new AppException(ErrorCode.PERMISSION_DENIED);
         }
@@ -83,47 +81,39 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         return authMapper.toAuthenticationResponse(accessToken, refreshToken);
     }
 
+    @Override
+    public void sendRegistrationCode(String email) {
+        requireAvailableEmail(email);
+        verificationCodes.sendRegistration(email);
+    }
+
     @Transactional
     @Override
-    public String register(LocalRegisterRequest request) {
-        if (userRepo.existsByEmailIgnoreCase(request.getEmail())) {
-            throw new AppException(ErrorCode.CONFLICT, "error.email_exists");
-        }
-
-        if (userRepo.existsByUsername(request.getUsername())) {
+    public void verifyRegistration(RegistrationVerificationRequest request) {
+        requireAvailableEmail(request.email());
+        if (userRepo.existsByUsername(request.username())) {
             throw new AppException(ErrorCode.CONFLICT, "error.username_exists");
         }
 
         var userRole = roleRepo.findByRoleName("USER")
                 .orElseThrow(() -> new AppException(ErrorCode.INTERNAL_ERROR, "error.default_user_role_missing"));
 
-        User user = authMapper.toLocalUser(request, userRole, passwordEncoder.encode(request.getPassword()));
-
-        user.setStatus(UserStatus.PENDING_VERIFICATION);
-        return userRepo.save(user).getEmail();
-    }
-
-    @Override
-    public void resendRegistrationCode(String email) {
-        User user = userRepo.getUserByEmail(email)
-                .filter(account -> account.getStatus() == UserStatus.PENDING_VERIFICATION)
-                .orElseThrow(() -> new AppException(ErrorCode.INVALID_REQUEST, "error.verification_code_invalid"));
-        verificationCodes.send(user, VerificationPurpose.VERIFY_REGISTRATION_EMAIL);
-    }
-
-    @Transactional
-    @Override
-    public void verifyRegistration(String email, String code, String password) {
-        User user = userRepo.lockByEmail(email)
-                .filter(account -> account.getStatus() == UserStatus.PENDING_VERIFICATION)
-                .orElseThrow(() -> new AppException(ErrorCode.INVALID_REQUEST, "error.verification_code_invalid"));
-        if (password.getBytes(StandardCharsets.UTF_8).length > 72
-                || !passwordEncoder.matches(password, user.getPasswordHash())) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "error.verification_code_invalid");
+        verificationCodes.verifyRegistration(request.email(), request.code());
+        User user = authMapper.toLocalUser(request, userRole, passwordEncoder.encode(request.password()));
+        try {
+            userRepo.saveAndFlush(user);
+        } catch (DataIntegrityViolationException ex) {
+            if (ex.getMostSpecificCause() instanceof SQLException sql && "23505".equals(sql.getSQLState())) {
+                throw new AppException(ErrorCode.CONFLICT);
+            }
+            throw ex;
         }
-        verificationCodes.verify(user, VerificationPurpose.VERIFY_REGISTRATION_EMAIL, code);
-        user.setEmailVerified(true);
-        user.setStatus(UserStatus.ACTIVE);
+    }
+
+    private void requireAvailableEmail(String email) {
+        if (userRepo.existsByEmailIgnoreCase(email)) {
+            throw new AppException(ErrorCode.CONFLICT, "error.email_exists");
+        }
     }
 
     @Transactional

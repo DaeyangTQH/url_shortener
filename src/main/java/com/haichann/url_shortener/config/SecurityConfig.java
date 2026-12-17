@@ -30,7 +30,6 @@ public class SecurityConfig {
     private static final String[] PUBLIC_ENDPOINTS = {
             "/api/v1/test/**",
             "/api/v1/auth/login",
-            "/api/v1/auth/register",
             "/api/v1/auth/refresh",
 
             "/oauth2/**",
@@ -44,7 +43,7 @@ public class SecurityConfig {
 
     private static final String[] PUBLIC_POST_ENDPOINTS = {
             "/api/v1/auth/oauth/exchange",
-            "/api/v1/auth/register/code",
+            "/api/v1/auth/register",
             "/api/v1/auth/register/verify",
             "/api/v1/auth/password/reset/code",
             "/api/v1/auth/password/reset"

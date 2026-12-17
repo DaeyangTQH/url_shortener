@@ -1,7 +1,7 @@
 package com.haichann.url_shortener.auth.mapper;
 
 import com.haichann.url_shortener.auth.dto.AuthenticationResponse;
-import com.haichann.url_shortener.auth.dto.LocalRegisterRequest;
+import com.haichann.url_shortener.auth.dto.RegistrationVerificationRequest;
 import com.haichann.url_shortener.auth.entity.RefreshToken;
 import com.haichann.url_shortener.auth.oauth.OAuthUserProfile;
 import com.haichann.url_shortener.user.entity.Role;
@@ -27,9 +27,9 @@ public interface AuthMapper {
     @Mapping(target = "role", source = "role")
     @Mapping(target = "passwordHash", source = "passwordHash")
     @Mapping(target = "status", constant = "ACTIVE")
-    @Mapping(target = "emailVerified", constant = "false")
+    @Mapping(target = "emailVerified", constant = "true")
     @Mapping(target = "avatarImageUrl", expression = "java(\"\")")
-    User toLocalUser(LocalRegisterRequest request, Role role, String passwordHash);
+    User toLocalUser(RegistrationVerificationRequest request, Role role, String passwordHash);
 
     @BeanMapping(ignoreByDefault = true)
     @Mapping(target = "username", source = "username")

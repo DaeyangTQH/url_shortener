@@ -3,32 +3,31 @@ import { useNavigate } from 'react-router-dom'
 import { Alert, Button, Form, Input, Space } from 'antd'
 import { ArrowRightOutlined } from '@ant-design/icons'
 import { isAxiosError } from 'axios'
-import { register, resendRegistrationCode, verifyRegistration } from '../api/authApi'
+import { sendRegistrationCode, verifyRegistration } from '../api/authApi'
 import { getErrorMessage } from '../api/http'
 import { AuthLayout } from '../components/AuthLayout'
 import { EmailCodeField, EmailField, NewPasswordField } from '../components/CredentialFields'
 
-type RegistrationValues = { username: string; email: string; password: string }
-type VerificationValues = { email: string; code: string; password: string }
+type VerificationValues = { code: string; username: string; password: string }
 
 export function RegisterPage() {
   const [verificationEmail, setVerificationEmail] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
 
-  async function submit({ username, email, password }: RegistrationValues) {
+  async function submit({ email }: { email: string }) {
     if (pending) return
     setPending(true)
     setError('')
     try {
-      await register(username, email, password)
+      await sendRegistrationCode(email)
       setVerificationEmail(email)
     } catch (failure) {
-      if (isAxiosError(failure) && failure.response?.status === 503) {
-        setError('We could not send a verification code. Use Resend code to try again.')
+      if (isAxiosError(failure) && failure.response?.status === 429) {
+        setError('A code was requested recently. Use it below or wait a minute before resending.')
         setVerificationEmail(email)
       } else {
-        setError(getErrorMessage(failure, 'Registration failed'))
+        setError(getErrorMessage(failure, 'Could not send a verification code'))
       }
     } finally {
       setPending(false)
@@ -51,30 +50,10 @@ export function RegisterPage() {
   return (
     <AuthLayout mode="register">
       {error && <Alert type="error" showIcon className="form-feedback" message={error} />}
-      <Form<RegistrationValues> layout="vertical" onFinish={submit} requiredMark={false} clearOnDestroy disabled={pending}>
-        <Form.Item
-          label="01 / Username"
-          name="username"
-          rules={[
-            { required: true, message: 'Username is required' },
-            { min: 3, max: 50, message: 'Username must be 3-50 characters' },
-          ]}
-        >
-          <Input placeholder="haichan" autoComplete="username" />
-        </Form.Item>
-        <EmailField label="02 / Email" />
-        <NewPasswordField name="password" label="03 / Password" />
+      <Form<{ email: string }> layout="vertical" onFinish={submit} requiredMark={false} clearOnDestroy disabled={pending}>
+        <EmailField />
         <Button type="primary" htmlType="submit" className="auth-submit" block loading={pending}>
-          Create account <ArrowRightOutlined />
-        </Button>
-        <Button
-          type="link"
-          onClick={() => {
-            setError('')
-            setVerificationEmail('')
-          }}
-        >
-          Already registered? Verify email
+          Send verification code <ArrowRightOutlined />
         </Button>
       </Form>
     </AuthLayout>
@@ -94,8 +73,8 @@ function VerifyRegistrationEmail({ email, initialError, onBack }: { email: strin
     setError('')
     setNotice('')
     try {
-      await verifyRegistration(values.email, values.code, values.password)
-      navigate('/login', { replace: true, state: { notice: 'Email verified. You can now sign in.' } })
+      await verifyRegistration(email, values.code, values.username, values.password)
+      navigate('/login', { replace: true, state: { notice: 'Account created. You can now sign in.' } })
     } catch (failure) {
       setError(getErrorMessage(failure, 'Email verification failed'))
     } finally {
@@ -109,11 +88,9 @@ function VerifyRegistrationEmail({ email, initialError, onBack }: { email: strin
     setNotice('')
     setPending('resend')
     try {
-      const values = await form.validateFields(['email']).catch(() => null)
-      if (!values) return
-      await resendRegistrationCode(values.email)
+      await sendRegistrationCode(email)
       form.resetFields(['code'])
-      setNotice('If the address is awaiting verification, check your inbox for a new code.')
+      setNotice('A new code was sent. Check your inbox.')
     } catch (failure) {
       setError(getErrorMessage(failure, 'Could not request a new code'))
     } finally {
@@ -123,28 +100,35 @@ function VerifyRegistrationEmail({ email, initialError, onBack }: { email: strin
 
   return (
     <AuthLayout mode="verify">
+      <p>Enter the verification code sent to <strong>{email}</strong> to create your account.</p>
       {error && <Alert type="error" showIcon className="form-feedback" message={error} />}
       {notice && <Alert type="info" showIcon className="form-feedback" message={notice} />}
       <Form<VerificationValues>
         form={form}
-        initialValues={{ email }}
         layout="vertical"
         onFinish={verify}
         requiredMark={false}
         clearOnDestroy
         disabled={pending !== null}
       >
-        <EmailField />
         <EmailCodeField />
-        <Form.Item label="Registration password" name="password" rules={[{ required: true }]}>
-          <Input.Password autoComplete="current-password" />
+        <Form.Item
+          label="Username"
+          name="username"
+          rules={[
+            { required: true, message: 'Username is required' },
+            { min: 3, max: 50, message: 'Username must be 3-50 characters' },
+          ]}
+        >
+          <Input placeholder="haichan" autoComplete="username" />
         </Form.Item>
+        <NewPasswordField name="password" label="Password" />
         <Button type="primary" htmlType="submit" className="auth-submit" block loading={pending === 'verify'}>
-          Verify email <ArrowRightOutlined />
+          Create account <ArrowRightOutlined />
         </Button>
         <Space wrap>
           <Button type="link" onClick={() => void resend()} loading={pending === 'resend'}>Resend code</Button>
-          <Button type="link" onClick={onBack}>Back to registration</Button>
+          <Button type="link" onClick={onBack}>Change email</Button>
         </Space>
       </Form>
     </AuthLayout>
