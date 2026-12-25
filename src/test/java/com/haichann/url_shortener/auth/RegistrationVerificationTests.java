@@ -92,6 +92,19 @@ class RegistrationVerificationTests {
     }
 
     @Test
+    void registrationQuotaSurvivesCooldownAndEmailCaseChanges() throws Exception {
+        String email = UUID.randomUUID() + "@example.com";
+        requestCode(email).andExpect(status().isAccepted());
+        for (int i = 1; i < 5; i++) {
+            requestCode(email).andExpect(status().isTooManyRequests());
+        }
+        redis.expireAt(challengeKey(email) + ":cooldown", Instant.EPOCH);
+        requestCode(email.toUpperCase(Locale.ROOT)).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error").value("RATE_LIMITED"));
+        requestCode(UUID.randomUUID() + "@example.com").andExpect(status().isAccepted());
+    }
+
+    @Test
     void expiredSignupCanRestartWithoutReservingTheEmail() throws Exception {
         String username = UUID.randomUUID().toString();
         String email = username + "@example.com";

@@ -4,6 +4,8 @@ import com.haichann.url_shortener.auth.oauth.OAuthUserProfile;
 import com.haichann.url_shortener.auth.service.OAuth2Service;
 import com.haichann.url_shortener.common.exception.AppException;
 import com.haichann.url_shortener.common.exception.ErrorCode;
+import com.haichann.url_shortener.common.ratelimit.RateLimitPolicy;
+import com.haichann.url_shortener.common.ratelimit.RateLimitService;
 import com.haichann.url_shortener.auth.security.JwtHelper;
 import com.haichann.url_shortener.auth.dto.AuthenticationResponse;
 import com.haichann.url_shortener.auth.mapper.AuthMapper;
@@ -46,6 +48,7 @@ public class GoogleOAuth2ServiceImpl implements OAuth2Service {
     AuthMapper authMapper;
     PasswordEncoder passwordEncoder;
     VerificationCodes verificationCodes;
+    RateLimitService rateLimitService;
 
     JwtProperties jwtProperties;
 
@@ -97,6 +100,7 @@ public class GoogleOAuth2ServiceImpl implements OAuth2Service {
     public void sendLinkCode(String email) {
         User user = userRepo.getUserByEmail(email).orElseThrow(GoogleOAuth2ServiceImpl::linkUnavailable);
         requireLinkable(user);
+        rateLimitService.requireAllowed(RateLimitPolicy.LINK_GOOGLE, user.getId().toString());
         verificationCodes.send(user, VerificationPurpose.LINK_GOOGLE);
     }
 

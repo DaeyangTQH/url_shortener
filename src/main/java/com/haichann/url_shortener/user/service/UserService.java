@@ -12,7 +12,7 @@ public interface UserService {
     void changePassword(String email, ChangePasswordRequest request);
     void sendPasswordSetupCode(String email);
     void setupPassword(String email, SetupPasswordRequest request);
-    void requestPasswordReset(String email, String ip);
+    void requestPasswordReset(String email);
     void resetPassword(ResetPasswordRequest request);
     void deactivateMyAccount(String email);
 }

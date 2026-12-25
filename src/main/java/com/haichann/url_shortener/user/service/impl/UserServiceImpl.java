@@ -5,6 +5,9 @@ import com.haichann.url_shortener.auth.repository.RefreshTokenRepo;
 import com.haichann.url_shortener.auth.verification.VerificationCodes;
 import com.haichann.url_shortener.common.exception.AppException;
 import com.haichann.url_shortener.common.exception.ErrorCode;
+import com.haichann.url_shortener.common.ratelimit.RateLimitPolicy;
+import com.haichann.url_shortener.common.ratelimit.RateLimitService;
+import com.haichann.url_shortener.common.security.HmacService;
 import com.haichann.url_shortener.user.mapper.UserMapper;
 import com.haichann.url_shortener.user.dto.ChangePasswordRequest;
 import com.haichann.url_shortener.user.dto.SetupPasswordRequest;
@@ -48,6 +51,8 @@ public class UserServiceImpl implements UserService {
     UserIdentityRepo userIdentityRepo;
     RefreshTokenRepo refreshTokenRepo;
     VerificationCodes verificationCodes;
+    RateLimitService rateLimitService;
+    HmacService hmac;
     ExecutorService passwordResetExecutor = new ThreadPoolExecutor(
             2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(64),
             new CustomizableThreadFactory("password-reset-"));
@@ -89,6 +94,7 @@ public class UserServiceImpl implements UserService {
     public void sendPasswordSetupCode(String email) {
         User user = userRepo.getUserByEmail(email).orElseThrow(UserServiceImpl::passwordSetupUnavailable);
         requirePasswordSetup(user);
+        rateLimitService.requireAllowed(RateLimitPolicy.SETUP_PASSWORD, user.getId().toString());
         verificationCodes.send(user, INITIAL_PASSWORD);
     }
 
@@ -102,15 +108,14 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public void requestPasswordReset(String email, String ip) {
+    public void requestPasswordReset(String email) {
+        if (!rateLimitService.allow(RateLimitPolicy.RESET_PASSWORD, hmac.hashEmail(email))) {
+            return;
+        }
         try {
-            if (verificationCodes.allowResetRequest(email, ip)) {
-                passwordResetExecutor.execute(() -> deliverPasswordResetCode(email));
-            }
+            passwordResetExecutor.execute(() -> deliverPasswordResetCode(email));
         } catch (RejectedExecutionException ex) {
             log.warn("Password reset delivery queue is full or shutting down");
-        } catch (RuntimeException ex) {
-            log.warn("Could not check password reset request limits");
         }
     }
 
