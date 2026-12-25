@@ -11,6 +11,7 @@ import com.haichann.url_shortener.auth.verification.VerificationPurpose;
 import com.haichann.url_shortener.common.exception.AppException;
 import com.haichann.url_shortener.common.exception.ErrorCode;
 import com.haichann.url_shortener.common.exception.GlobalExceptionHandler;
+import com.haichann.url_shortener.common.ratelimit.RateLimitService;
 import com.haichann.url_shortener.config.AppProperties;
 import com.haichann.url_shortener.config.JwtProperties;
 import com.haichann.url_shortener.user.entity.User;
@@ -85,7 +86,8 @@ class GoogleLinkTests {
     private final AuthMapper mapper = Mappers.getMapper(AuthMapper.class);
     private final PasswordEncoder passwords = new BCryptPasswordEncoder(4);
     private final GoogleOAuth2ServiceImpl google = new GoogleOAuth2ServiceImpl(identities, users, mock(RoleRepo.class),
-            refreshTokens, jwt, mapper, passwords, codes, new JwtProperties("unused", "test", 60, 15));
+            refreshTokens, jwt, mapper, passwords, codes, mock(RateLimitService.class),
+            new JwtProperties("unused", "test", 60, 15));
     private final GoogleLinkIntentRepository intents = new GoogleLinkIntentRepository();
     private final GoogleLinkAuthorizationRequestResolver resolver = new GoogleLinkAuthorizationRequestResolver(
             new InMemoryClientRegistrationRepository(CommonOAuth2Provider.GOOGLE.getBuilder("google")

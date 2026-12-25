@@ -3,6 +3,9 @@ package com.haichann.url_shortener.auth;
 import com.haichann.url_shortener.auth.security.JwtHelper;
 import com.haichann.url_shortener.auth.verification.VerificationCodes;
 import com.haichann.url_shortener.auth.verification.VerificationPurpose;
+import com.haichann.url_shortener.common.ratelimit.RateLimitPolicy;
+import com.haichann.url_shortener.common.ratelimit.RateLimitService;
+import com.haichann.url_shortener.common.security.HmacService;
 import com.haichann.url_shortener.config.JwtProperties;
 import com.haichann.url_shortener.notification.service.VerificationMailSender;
 import com.haichann.url_shortener.user.entity.User;
@@ -25,10 +28,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -57,6 +62,8 @@ class AccountSecurityTests {
     @Autowired JwtHelper jwt;
     @Autowired JwtProperties jwtProperties;
     @Autowired VerificationCodes verificationCodes;
+    @Autowired RateLimitService limits;
+    @Autowired HmacService hmac;
     @MockitoBean VerificationMailSender mail;
 
     @Test
@@ -100,6 +107,35 @@ class AccountSecurityTests {
                 .andExpect(jsonPath("$.responseData.googleLinked").value(true))
                 .andExpect(jsonPath("$.responseData.passwordHash").doesNotExist())
                 .andExpect(jsonPath("$.responseData.credentialsVersion").doesNotExist());
+    }
+
+    @Test
+    void exhaustedProfileQuotasRejectCodeRequestsEvenWithoutCooldown() throws Exception {
+        User google = createUser(null);
+        identities.save(UserIdentity.builder().user(google).provider(AuthProvider.GOOGLE)
+                .providerUserId(UUID.randomUUID().toString()).providerEmail(google.getEmail())
+                .isEmailVerified(true).isPrimary(true).build());
+        User local = createUser(OLD_PASSWORD);
+        for (int i = 0; i < 5; i++) {
+            limits.requireAllowed(RateLimitPolicy.SETUP_PASSWORD, google.getId().toString());
+            limits.requireAllowed(RateLimitPolicy.LINK_GOOGLE, local.getId().toString());
+        }
+        mvc.perform(post(PROFILE + "/password/setup/code").header(AUTHORIZATION, "Bearer " + jwt.generateToken(google)))
+                .andExpect(status().isTooManyRequests());
+        mvc.perform(post(PROFILE + "/google/link/code").header(AUTHORIZATION, "Bearer " + jwt.generateToken(local)))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void resetSharesQuotaAcrossEmailCaseAndKeepsTheSameResponseWhenExhausted() throws Exception {
+        String email = UUID.randomUUID() + "@example.com";
+        String hash = hmac.hashEmail(email);
+        for (int i = 0; i < 4; i++) {
+            limits.requireAllowed(RateLimitPolicy.RESET_PASSWORD, hash);
+        }
+        requestReset(email.toUpperCase(Locale.ROOT)).andExpect(status().isAccepted());
+        assertThat(limits.allow(RateLimitPolicy.RESET_PASSWORD, hash)).isFalse();
+        requestReset(email).andExpect(status().isAccepted()).andExpect(content().string(""));
     }
 
     @Test
@@ -222,11 +258,7 @@ class AccountSecurityTests {
     }
 
     private ResultActions requestReset(String email) throws Exception {
-        String remoteIp = "2001:db8::" + UUID.randomUUID().toString().substring(0, 4);
-        return mvc.perform(post(AUTH + "/password/reset/code").with(request -> {
-            request.setRemoteAddr(remoteIp);
-            return request;
-        }).contentType(APPLICATION_JSON).content("""
+        return mvc.perform(post(AUTH + "/password/reset/code").contentType(APPLICATION_JSON).content("""
                 {"email":"%s"}
                 """.formatted(email)));
     }

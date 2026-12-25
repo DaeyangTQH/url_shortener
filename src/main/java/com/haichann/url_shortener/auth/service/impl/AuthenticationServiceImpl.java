@@ -2,6 +2,9 @@ package com.haichann.url_shortener.auth.service.impl;
 
 import com.haichann.url_shortener.common.exception.AppException;
 import com.haichann.url_shortener.common.exception.ErrorCode;
+import com.haichann.url_shortener.common.ratelimit.RateLimitPolicy;
+import com.haichann.url_shortener.common.ratelimit.RateLimitService;
+import com.haichann.url_shortener.common.security.HmacService;
 import com.haichann.url_shortener.auth.security.JwtHelper;
 import com.haichann.url_shortener.auth.dto.LocalLoginRequest;
 import com.haichann.url_shortener.auth.dto.RegistrationVerificationRequest;
@@ -53,6 +56,8 @@ public class AuthenticationServiceImpl implements AuthenticationService {
 
     JwtProperties jwtProperties;
     VerificationCodes verificationCodes;
+    RateLimitService rateLimitService;
+    HmacService hmac;
 
     @Transactional
     @Override
@@ -83,6 +88,7 @@ public class AuthenticationServiceImpl implements AuthenticationService {
 
     @Override
     public void sendRegistrationCode(String email) {
+        rateLimitService.requireAllowed(RateLimitPolicy.REGISTER, hmac.hashEmail(email));
         requireAvailableEmail(email);
         verificationCodes.sendRegistration(email);
     }

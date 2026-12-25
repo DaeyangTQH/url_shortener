@@ -5,7 +5,6 @@ import com.haichann.url_shortener.auth.dto.ResetPasswordRequest;
 import com.haichann.url_shortener.user.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -25,8 +24,8 @@ public class PasswordResetController {
     @PostMapping("/code")
     @ResponseStatus(HttpStatus.ACCEPTED)
     @Operation(summary = "Request a password reset code")
-    public void sendCode(@Valid @RequestBody PasswordResetCodeRequest request, HttpServletRequest servletRequest) {
-        userService.requestPasswordReset(request.email(), servletRequest.getRemoteAddr());
+    public void sendCode(@Valid @RequestBody PasswordResetCodeRequest request) {
+        userService.requestPasswordReset(request.email());
     }
 
     @PostMapping
